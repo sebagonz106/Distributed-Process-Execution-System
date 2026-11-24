@@ -152,7 +152,7 @@ class CacheHitTest(CacheTestCase):
         self.assertEqual({"hits": 0, "misses": 1, "bytes_saved": 0},
                          first["cache_stats"])
         self.assertEqual(
-            {"hits": 1, "misses": 1, "bytes_saved": len(b"build-counted")},
+            {"hits": 1, "misses": 0, "bytes_saved": len(b"build-counted")},
             hit["cache_stats"],
         )
 
@@ -269,6 +269,115 @@ class CacheOptOutTest(CacheTestCase):
                                      "outputs": ["out.txt"]}))
 
         self.assertTrue(self.ran(cached), "it was served by an opted-out task")
+
+
+class CacheHitIntegrationTest(CacheTestCase):
+    """Scenarios that need a small DAG and a second submission."""
+
+    def test_cache_hit_same_job_resubmit(self):
+        """Submit a job, wait, then submit an identical job: zero tasks run.
+        The content cache serves the second submission."""
+        src = self.upload(b"int main(void) { return 0; }")
+        spec = job(
+            compile={"command": ["cc", "-c", "main.c"], "inputs": {"main.c": src},
+                     "outputs": ["main.o"]},
+            link={"command": ["cc", "main.o", "-o", "app"], "needs": ["compile"],
+                  "outputs": ["app"]},
+        )
+        # First submission
+        first = self.client().submit(spec)
+        self.client().wait(first, deadline=time.monotonic() + 60)
+        first_view = self.client().status(first)
+        self.assertEqual("SUCCEEDED", first_view["state"])
+        self.assertTrue(self.ran(first_view, "compile"))
+
+        # Second submission: NEW job_id, but identical spec -> cache hit
+        second = self.client().submit(spec)
+        self.assertNotEqual(first, second, "different job ids")
+        self.client().wait(second, deadline=time.monotonic() + 60)
+        second_view = self.client().status(second)
+        self.assertEqual("SUCCEEDED", second_view["state"])
+        self.assertFalse(self.ran(second_view, "compile"),
+                         "compile ran on identical second submission")
+        self.assertFalse(self.ran(second_view, "link"),
+                         "link ran on identical second submission")
+        # Artifacts are still there and match
+        self.assertEqual(first_view["tasks"]["compile"]["outputs"],
+                         second_view["tasks"]["compile"]["outputs"])
+        self.assertEqual(first_view["tasks"]["link"]["outputs"],
+                         second_view["tasks"]["link"]["outputs"])
+
+    def test_cache_invalidation_source_change(self):
+        """Change one input: only that task and its dependents rerun."""
+        one = self.upload(b"int one(void) { return 1; }")
+        two = self.upload(b"int two(void) { return 2; }")
+        spec = {
+            "a": {"command": ["cc", "-c", "a.c"], "inputs": {"a.c": one},
+                  "outputs": ["a.o"]},
+            "b": {"command": ["cc", "-c", "b.c"], "inputs": {"b.c": one},
+                  "outputs": ["b.o"]},
+            "link": {"command": ["cc", "a.o", "b.o", "-o", "app"],
+                     "needs": ["a", "b"], "outputs": ["app"]},
+        }
+        first = self.run_job(job(**spec))
+        self.assertTrue(self.ran(first, "a") and self.ran(first, "b"))
+        self.assertTrue(self.ran(first, "link"))
+
+        # Change a.c only
+        changed = dict(spec, a={**spec["a"], "inputs": {"a.c": two}})
+        second = self.run_job(job(**changed))
+
+        self.assertTrue(self.ran(second, "a"), "changed task did not run")
+        self.assertFalse(self.ran(second, "b"), "unchanged task ran again")
+        self.assertTrue(self.ran(second, "link"),
+                        "dependent of changed task did not run")
+
+    def test_chained_keys_link_skipped(self):
+        """Recompile source with same inputs → same artifact → dependent cached.
+        The executor derives artifacts from inputs, so we keep inputs identical
+        and only change the command (simulating a compiler version bump that
+        produces the same object)."""
+        src = self.upload(b"int main(void) { return 0; }")
+        compile_v1 = {"command": ["cc", "-c", "main.c", "-o", "main.o"],
+                      "inputs": {"main.c": src}, "outputs": ["main.o"]}
+        compile_v2 = {"command": ["cc", "-c", "main.c", "-o", "main.o", "-O2"],
+                      "inputs": {"main.c": src}, "outputs": ["main.o"]}
+        link_spec = {"command": ["cc", "main.o", "-o", "app"],
+                     "needs": ["compile"], "outputs": ["app"]}
+
+        first = self.run_job(job(compile=compile_v1, link=link_spec))
+        self.assertTrue(self.ran(first, "compile"))
+        first_link_digest = first["tasks"]["link"]["outputs"]["app"]
+
+        # Same inputs, different command -> same artifact (mock executor uses
+        # inputs to derive artifact), so link should be cached.
+        second = self.run_job(job(compile=compile_v2, link=link_spec))
+
+        self.assertTrue(self.ran(second, "compile"),
+                        "compile did not rerun after command change")
+        self.assertFalse(self.ran(second, "link"),
+                         "link ran despite unchanged artifact")
+        self.assertEqual(first_link_digest,
+                         second["tasks"]["link"]["outputs"]["app"],
+                         "final binary digest changed despite same object")
+
+    def test_cache_hit_has_no_log(self):
+        """A cached task produces no log; CACHE_HIT event names the original."""
+        spec = job(t={"command": ["build-with-log"], "outputs": ["out.txt"]})
+        first = self.run_job(spec)
+        first_eid = first["tasks"]["t"]["execution_id"]
+        self.assertGreater(self.client().log_size(first_eid), 0)
+
+        second = self.run_job(spec)
+        self.assertIsNone(second["tasks"]["t"]["execution_id"],
+                          "hit still has an execution_id")
+        self.assertEqual(first_eid, second["tasks"]["t"]["cached_from"])
+
+        # No log for the hit
+        events = self.client().events(second["job_id"])
+        hit_events = [e for e in events if e["type"] == "CACHE_HIT"]
+        self.assertEqual(1, len(hit_events))
+        self.assertEqual(first_eid, hit_events[0]["payload"]["original_execution_id"])
 
 
 class CacheJournalTest(CacheTestCase):

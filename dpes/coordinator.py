@@ -656,6 +656,18 @@ class _Client:
         for ref in generator:  # Ray stays here: the gateway sees plain data
             yield ray.get(ref)
 
+    def wait(self, job_id, deadline=None, interval=0.2):
+        """Block until `job_id` reaches a terminal state or `deadline`."""
+        if deadline is None:
+            deadline = time.monotonic() + 60
+        view = self.status(job_id)
+        while view["state"] in ("PENDING", "RUNNING"):
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"job {job_id} did not finish by deadline")
+            time.sleep(interval)
+            view = self.status(job_id)
+        return view
+
 
 def connect() -> _Client:
     """Join the cluster and get, or create, the coordinator on this node."""
