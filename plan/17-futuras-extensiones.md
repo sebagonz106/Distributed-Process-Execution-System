@@ -23,7 +23,7 @@ Cada extensión recibe un identificador **Ex** y sigue la plantilla de la §2.
 |-----|---------------------------------|----------------|--------------|-----------|---------------------|
 | E1  | Deduplicación en vuelo (F9.6)   | R9 (extensión) | Propuesta    | Alta      | §3.1                |
 | E2  | Índice canónico de caché (`cache_entries`) | R9 (extensión) | Propuesta | Media | §3.2 |
-| E3  | Unificación de códigos de salida CLI | R5, R7, R1 (transversal) | Propuesta | Media | §3.3 |
+| E3  | —                               | —              | —            | —         | —                   |
 
 > **Convención:** al añadir una nueva extensión, incrementar el número (E2, E3…), rellenar la fila en esta tabla y crear su sección en §3 usando la plantilla de §2.
 
@@ -448,169 +448,6 @@ Es una extensión **de bajo coste y alto valor operativo**: convierte la caché 
 
 ---
 
-### 3.3 E3 — Unificación de códigos de salida del CLI
-
-> **Origen:** decisión D15.7 (`plan/15-fase-4-logs.md`) definió códigos de salida granulares para `logs` (0=éxito, 1=error HTTP, 2=404, 3=conexión); el resto de comandos (`submit`, `status`, `artifacts`, `wait`, `cache-stats`) devuelven 3 para **cualquier** error (ver `dpes/cli.py:_failure_code`).  
-> **Estado:** **Propuesta** — deuda técnica conocida documentada en `_failure_code` (línea 215-216 de `cli.py`).
-
-#### 3.3.1 Qué es y para qué sirve
-
-**Definición.** Unificar el esquema de códigos de salida en **todos** los subcomandos del CLI para que el usuario (o un script envolvente) pueda distinguir programáticamente entre: *no encontrado* (404), *error del servidor/gateway* (4xx/5xx salvo 404), *problema de red* (gateway inalcanzable) y *éxito*.
-
-**Escenario canónico.**
-1. Un script CI invoca `py -m dpes.cli status <job_id>`.
-2. Si el job no existe → exit 2 (`{"error": "unknown job"}`).
-3. Si el gateway responde 500/503 → exit 1 (reintentar tiene sentido).
-4. Si no hay conectividad → exit 3 (problema de infraestructura, no del job).
-5. El script puede actuar distinto según el código sin parsear stderr.
-
-**Diferencia con el estado actual.**
-
-| Comando | Actual (`_failure_code`) | Propuesto (D15.7 extendido) |
-|---------|--------------------------|-----------------------------|
-| `logs` | 0/1/2/3 según causa (D15.7) | Sin cambios |
-| `status` | 3 para todo (incluye 404) | 0=ok, 2=404, 1=HTTP error, 3=red |
-| `artifacts` | 3 para todo | 0=ok, 2=404 job/task, 1=HTTP error, 3=red |
-| `submit` | 3 para todo | 0=ok, 1=HTTP error (400/500), 3=red (404 improbable en POST) |
-| `wait` | 3 para todo | 0=SUCCEEDED, 1=FAILED, 2=ERROR, 3=red (ya usa EXIT_BY_STATE en éxito) |
-| `cache-stats` | 3 para todo | 0=ok, 2=404, 1=HTTP error, 3=red |
-
-#### 3.3.2 Análisis formal de pros y contras
-
-**Pros (beneficios).**
-
-| # | Beneficio | Justificación |
-|---|-----------|---------------|
-| P1 | **Automatización robusta** | Scripts CI/CD pueden reaccionar distinto a «job no existe» vs «gateway caído» sin regex sobre stderr. |
-| P2 | **Consistencia con `logs`** | El comando mejor documentado (D15.7) ya lo hace; el resto queda alineado. |
-| P3 | **Depuración más rápida** | El código de salida dice «qué pasó» antes de leer el mensaje de error. |
-| P4 | **Compatible hacia atrás** | Los códigos 0, 1, 2, 3 ya existen; solo se amplía su uso. |
-| P5 | **Cumple D15.7 en su totalidad** | La decisión original decía «el resto de comandos… es deuda técnica». |
-
-**Contras (costes y riesgos).**
-
-| # | Coste / Riesgo | Justificación |
-|---|----------------|---------------|
-| C1 | **Cambio de comportamiento** | Scripts existentes que esperan 3 en 404 recibirán 2; requiere aviso en *release notes*. |
-| C2 | **`submit` y `wait` semánticas distintas** | `submit` ya reintenta con idempotency key; 404 en POST es improbable. `wait` ya usa 0/1/2 por estado final del job; solo falta 3 para red. |
-| C3 | **Pruebas a actualizar** | Tests unitarios de `cli.py` que asumen 3 genérico deben adaptarse. |
-
-#### 3.3.3 Por qué NO está en el corte C7
-
-1. **Alcance**: D15.7 solo cubre `logs` (Fase 4). El resto se marcó explícitamente como «deuda técnica pendiente» en `_failure_code` (comentario línea 215-216).
-2. **Prioridad**: Fase 7 (caché) y Fase 8A (recuperación coordinador) tenían precedencia.
-3. **Riesgo bajo**: Es cambio solo en `_failure_code` y tests asociados; no toca arquitectura ni protocolos.
-
-#### 3.3.4 Por qué DEBERÍA implementarse después
-
-1. **Cierra deuda técnica explícita** del código (comentario en `cli.py:215-216`).
-2. **Mejora UX de automatización** sin cambiar API ni arquitectura.
-3. **Coste bajo**: ~50 líneas en `_failure_code` + tests unitarios; 1 día-hombre.
-4. **Habilita CI/CD profesional**: usuarios pueden escribir `|| exit $?` confiando en semántica POSIX estándar.
-
-#### 3.3.5 Guía de implementación
-
-**Decisiones de diseño (`D17.x`).**
-
-| ID  | Decisión | Opción elegida | Razón |
-|-----|----------|----------------|-------|
-| D17.14 | **Mapeo 404 → exit 2** | En `_failure_code`, si `error.status == 404` → `EXIT_NOT_FOUND` (2) para **todos** los comandos excepto `logs` (ya lo hace). | Alinea con D15.7; 404 = recurso inexistente = error del cliente, no del servidor. |
-| D17.15 | **Mapeo HTTP 4xx/5xx (salvo 404) → exit 1** | `RequestFailed` con `status` en 400-599 ≠ 404 → `EXIT_HTTP_ERROR` (1). | Error del gateway/servidor; reintentar puede ayudar. |
-| D17.16 | **Mapeo red/gateway inalcanzable → exit 3** | `GatewayUnreachable` / `OSError` → `EXIT_REQUEST_FAILED` (3). | Problema de infraestructura; no reintentar ciegamente. |
-| D17.17 | **`wait` conserva EXIT_BY_STATE en éxito** | 0/1/2 según estado final del job; solo añade 3 para fallo de red. | Ya implementado; compatibilidad total. |
-| D17.18 | **`submit` no usa 404** | POST `/jobs` no da 404 en uso normal; si ocurre, tratar como exit 1. | 404 en POST indica endpoint equivocado, no «recurso no encontrado». |
-
-**Cambios en componentes.**
-
-| Componente | Cambios |
-|------------|---------|
-| `dpes/cli.py` | Reescribir `_failure_code(error, command)` para distinguir `error.status` en todos los comandos; mover constantes `EXIT_*` al tope (ya están). Añadir docstring con tabla de mapeo. |
-| `tests/unit/test_cli.py` | Actualizar `LogsTest` y añadir `ExitCodesTest` que verifique cada comando contra cada clase de error (mock HTTP 404, 500, URLError). |
-
-**Algoritmo (pseudocódigo).**
-
-```python
-def _failure_code(error, command):
-    # 1. Sin respuesta del gateway (red / coordinator reiniciando)
-    if isinstance(error, GatewayUnreachable):
-        return EXIT_REQUEST_FAILED  # 3
-
-    # 2. Respuesta HTTP con código de estado
-    if isinstance(error, RequestFailed) and error.status is not None:
-        if error.status == 404:
-            return EXIT_NOT_FOUND          # 2
-        # 4xx/5xx salvo 404
-        return EXIT_HTTP_ERROR             # 1
-
-    # 3. Otros errores de red (timeout, DNS, etc.)
-    if isinstance(error, OSError):
-        return EXIT_REQUEST_FAILED         # 3
-
-    # Fallback conservador
-    return EXIT_REQUEST_FAILED
-```
-
-**Manejo de casos frontera.**
-- **`wait`**: ya devuelve 0/1/2 según estado final (EXIT_BY_STATE). Si `_poll` agota el grace period → lanza `NoAnswer` (subclase de `RequestFailed` sin status) → cae en caso 3 (exit 3). Correcto.
-- **`submit`**: reintenta 3 veces con idempotency key antes de fallar. Si el último intento da 404 (endpoint equivocado) → exit 1 (error del servidor/cliente), no 2.
-- **`artifacts`**: usa `view` ya obtenido; si el task no existe en la vista, falla antes de llegar a `_failure_code`. Si el blob da 404 → exit 2.
-
-**Tests requeridos (mínimos para cerrar E3).**
-
-| Test | Descripción |
-|------|-------------|
-| `test_status_404_exit2` | `status` con job inexistente → exit 2. |
-| `test_status_500_exit1` | `status` con gateway devolviendo 500 → exit 1. |
-| `test_status_unreachable_exit3` | `status` sin gateway → exit 3. |
-| `test_artifacts_404_exit2` | `artifacts` con task inexistente → exit 2. |
-| `test_submit_500_exit1` | `submit` con gateway 500 → exit 1. |
-| `test_wait_unreachable_exit3` | `wait` sin gateway → exit 3 (ya cubierto por `NoAnswer`). |
-| `test_logs_unchanged` | `logs` mantiene 0/1/2/3 actuales (regresión). |
-
-**Métricas de aceptación.**
-- Cobertura 100 % de `_failure_code` en `test_cli.py`.
-- Cero regresiones en tests existentes de `cli.py`.
-- Documentación en `docs/TECHNICAL_REPORT.md` (sección 4.4) actualizada con tabla completa.
-
-#### 3.3.6 Planificación sugerida
-
-| Sprint | Entregable | Criterio de_done |
-|--------|------------|------------------|
-| **Sprint 1** (0.5 días) | Reescritura `_failure_code`, actualización de constantes y docstring. Tests unitarios nuevos. | `py -m unittest tests.unit.test_cli.ExitCodesTest` en verde. |
-| **Sprint 2** (0.5 días) | Verificación manual en clúster Docker: cada comando contra 404/500/red. Actualización de `docs/TECHNICAL_REPORT.md` §4.4. | Tabla de códigos de salida en manual coincide con implementación. |
-
-**Total estimado:** 1 día-hombre (1 persona).  
-**Paralelizable:** independiente de E1/E2; puede hacerse en paralelo con T5 (comparación arquitectónica).
-
-#### 3.3.7 Riesgos residuales y mitigaciones
-
-| Riesgo | Probabilidad | Impacto | Mitigación |
-|--------|--------------|---------|------------|
-| Scripts CI existentes rompen al recibir 2 en vez de 3 | Media | Baja (fallo visible en CI) | Documentar en *release notes* y CHANGELOG; ventana de aviso en PR. |
-| `submit` recibe 404 por proxy mal configurado | Baja | Media | Tratar 404 en POST como exit 1 (error de configuración), no 2. |
-| Inconsistencia futura si se añaden comandos | Baja | Baja | Plantilla de nuevo comando incluye `_failure_code` en revisión de código. |
-
-#### 3.3.8 Conclusión y recomendación
-
-La **unificación de códigos de salida del CLI (E3)** es una extensión **de bajo coste, alto impacto en usabilidad y deuda técnica explícita** en el código. No toca arquitectura, solo la capa de presentación (`cli.py`).
-
-**Recomendación**: Implementar en **primer sprint post-entrega** (o en Fase 8 si queda hueco antes de congelación), ya que:
-1. Cierra deuda técnica documentada desde D15.7.
-2. Mejora automatización CI/CD de usuarios finales.
-3. Coste ~1 día-hombre, riesgo bajo, tests aislados.
-
-Condición de entrada: C7 cerrado y `cli.py` estable (sin cambios pendientes en comandos).
-
-#### 3.3.9 Trazabilidad
-
-| Requisito | Feature | Estado | Evidencia |
-|-----------|---------|--------|-----------|
-| R5, R7, R1 (transversal) | Unificación exit codes CLI | **Propuesta** | Este documento §3.3; `dpes/cli.py:_failure_code` línea 215-216 |
-| — | D17.14–D17.18 | Decisiones de diseño | §3.3.5 |
-| — | Tests | Planificados | §3.3.5 |
-
----
-
 ## 4. Espacio reservado para futuras extensiones
 
 > **Instrucción:** Para añadir una nueva extensión (E3, E4, …):
@@ -619,7 +456,7 @@ Condición de entrada: C7 cerrado y `cli.py` estable (sin cambios pendientes en 
 > 3. Numerar sus decisiones como `D17.y` continuando la secuencia.
 > 4. Actualizar esta sección con una referencia a la nueva sección.
 
-### 4.1 E4 — [Título de la extensión]
+### 4.1 E3 — [Título de la extensión]
 
 *[Pendiente: rellenar usando la plantilla del §2]*
 

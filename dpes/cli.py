@@ -210,17 +210,38 @@ def _tail(data, lines):
 
 
 def _failure_code(error, command):
-    """The exit code of a failed request: `logs` names the cause (D15.7).
+    """Map any failure to D15.7 exit codes for ALL commands.
 
-    The other commands still answer 3 whatever went wrong; giving them the
-    same distinctions is pending work (plan/15, D15.7)."""
-    if command != "logs":
-        return EXIT_REQUEST_FAILED
+    Exit code mapping (D15.7, extended to all commands):
+      0 = success (logs: served/followed; others: handled before this)
+      1 = HTTP error 4xx/5xx except 404 (gateway/server error)
+      2 = HTTP 404 (job/task/attempt/blob not found)
+      3 = Connection error / gateway unreachable / no answer (poll timeout)
+
+    The `wait` command uses EXIT_BY_STATE for job completion (0/1/2);
+    only connection failures reach here and map to 3.
+    """
+    # 1. No answer at all: network down, connection refused, etc.
     if isinstance(error, GatewayUnreachable):
-        return EXIT_REQUEST_FAILED  # D15.7's 3: nothing answered
-    if getattr(error, "status", None) == 404:
-        return EXIT_NOT_FOUND
-    return EXIT_HTTP_ERROR
+        return EXIT_REQUEST_FAILED  # 3
+
+    # 2. Gateway answered with HTTP error code (RequestFailed or NoAnswer with status)
+    if isinstance(error, RequestFailed) and error.status is not None:
+        if error.status == 404:
+            return EXIT_NOT_FOUND          # 2
+        # Any other 4xx/5xx (400, 500, 503, etc.) -> exit 1
+        return EXIT_HTTP_ERROR             # 1
+
+    # 3. NoAnswer from _poll timeout (no status attribute)
+    if isinstance(error, NoAnswer):
+        return EXIT_REQUEST_FAILED         # 3
+
+    # 4. Other OSError (DNS, timeout, connection refused, etc.)
+    if isinstance(error, OSError):
+        return EXIT_REQUEST_FAILED         # 3
+
+    # 5. Fallback (should not happen)
+    return EXIT_REQUEST_FAILED             # 3
 
 
 def _call(url, body=None):

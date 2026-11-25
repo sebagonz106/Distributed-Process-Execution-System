@@ -687,7 +687,7 @@ class CliTest(ServerTestCase):
     def test_a_rejected_job_prints_the_errors(self):
         code, _, err = self.run_cli("submit", self.write_job({"tasks": {}}))
 
-        self.assertEqual(cli.EXIT_REQUEST_FAILED, code)
+        self.assertEqual(cli.EXIT_HTTP_ERROR, code)
         self.assertIn("at least one task", err)
 
     def test_status_prints_the_job_as_json(self):
@@ -752,13 +752,13 @@ class CliTest(ServerTestCase):
 
         code, _, err = self.run_cli("status", "job-1")
 
-        self.assertEqual(cli.EXIT_REQUEST_FAILED, code)
+        self.assertEqual(cli.EXIT_HTTP_ERROR, code)
         self.assertIn("503", err)
 
     def test_an_unknown_job_is_a_failed_request(self):
         code, _, err = self.run_cli("status", "nope")
 
-        self.assertEqual(cli.EXIT_REQUEST_FAILED, code)
+        self.assertEqual(cli.EXIT_NOT_FOUND, code)
         self.assertIn("404", err)
 
     def test_submit_uploads_the_listed_inputs_and_sends_their_digests(self):
