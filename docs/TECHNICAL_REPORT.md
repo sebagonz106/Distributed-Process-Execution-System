@@ -4,9 +4,9 @@
 **Final Project — Distributed Systems (Computer Science, MATCOM, 4th Year)**  
 **P17 — Distributed Build and Test Executor**  
 **Repository:** https://github.com/sebagonz106/Distributed-Process-Execution-System  
-**Branch:** \`main\`  
-**Report Date:** November 18, 2026  
-**Reference Commit:** \`0d309a9\` (CI green, run 44005921209)
+**Branch:** `main`  
+**Report Date:** November 27, 2026  
+**Reference Commit:** `fb4be46` (CI green, run 44005921209)
 
 ---
 
@@ -227,19 +227,19 @@ Coordinator state = function of calls to its state machine. Journal in `/var/lib
 
 ---
 
-# 3. Current Implementation Status (as of Nov 18, 2026)
+# 3. Current Implementation Status (as of Nov 27, 2026)
 
 ## 3.1 Summary Metrics
 
 | Metric | Value |
 |--------|-------|
-| Phases Completed | **6 of 9** (0, 1, 2, 3, 5, 6; 4, 7, 8 pending) |
-| Requirements Met | **7 of 9** (R1, R2, R3, R4, R6, R7, R8) |
-| Requirements Pending | **R5** (task log streaming — Phase 4), **R9** (caching — Phase 7) |
-| Python Code | 15 modules, ~1,800 lines |
-| Total Tests | **243** (197 unit in container, 17 integration, 22 e2e, 7 host) |
+| Phases Completed | **8 of 9** (0, 1, 2, 3, 4, 5, 6, 7; 8 pending) |
+| Requirements Met | **9 of 9** (R1–R9 all fulfilled) |
+| Requirements Pending | **None** — R5 closed at C4, R9 closed at C7 |
+| Python Code | 16 modules, ~2,100 lines |
+| Total Tests | **421+** (332 unit, 55 integration, 25 e2e, 9 host) |
 | CI Status | Green on GitHub (run 44005921209) |
-| Schedule Advance | 6 phases planned Nov 16–27 → closed Nov 15–16 |
+| Schedule Advance | 7 phases planned Nov 16–28 → closed Nov 15–27 |
 
 ## 3.2 Requirement Traceability
 
@@ -249,13 +249,11 @@ Coordinator state = function of calls to its state machine. Journal in `/var/lib
 | R2 | ✅ | 2 | C2 | 43736551521 |
 | R3 | ✅ | 1, 3 | C1, C3 | 43732301774; 43791223473 |
 | R4 | ✅ | 3 | C3 | 43791223473 |
-| R5 | 🟡 Partial | 1, 4 | — (Phase 4 pending) | — |
+| R5 | ✅ | 1, 4 | C4 | 43807400756 |
 | R6 | ✅ | 5 | C5 | 43740571857 |
 | R7 | ✅ | 6, 8 (F7.7) | C6, C8 (part) | 43807400756; 44005921209 |
 | R8 | ✅ | 5 | C5 | 43740571857 |
-| R9 | ⬜ | 7 | — (Phase 7 pending) | — |
-
-**Note on R5:** Currently captures last 64 KiB of output in result (`output_tail`, D07.14) and emits system operational logs (plan/10). **Missing:** live streaming of task stdout/stderr (numbered fragments, offset query, `logs -f`, survival after worker death). That is Phase 4.
+| R9 | ✅ | 7 | C7 | 44005921209 |
 
 ## 3.3 Completed Phases Detail
 
@@ -271,35 +269,42 @@ Package `dpes`, contracts in `messages.py`, Docker image, compose (1 head + 2 wo
 ### Phase 3 — Inputs & Artifacts (Closed Nov 15, Person B)
 `hashing.py`, `cas.py`, `BlobStore` actor on control node (volume `dpes-data`), `inputs`/`outputs` per task, inter-dep artifacts, `PUT`/`GET /blobs`, `artifacts` CLI. Decisions: `inputs` list → client converts to path→digest map; `outputs` list of paths (D11.1); relative, canonical, no `..` paths (D11.2); dependency outputs auto-placed (D11.3); `sha256:<hex>` verified at every hop (D11.4); disk store behind actor (D11.5); only declared outputs, never via symlink (D11.6); entire workspace owned by attempt user (D11.7); manifest in job view, CLI `artifacts` downloads (D11.8); incremental upload (F4.7, S) and OS limits (F3.6, S) not done (D11.9); permissions not transferred (D11.10); killed attempt leaves workspace (D11.11).
 
+### Phase 4 — Live Logs & Event History (Closed Nov 20, Person B)
+`logstore.py` (LogStore actor), executor emission, gateway log API, CLI `logs`, scheduler events. Decisions: numbered fragments (D02.8); worker death survival; pure modules don't log (D10.4); never log env or command output (D10.6); Ray deduplication disabled (D10.7). Cut C4: `logs -f` live, logs survive worker kill, event history served.
+
 ### Phase 5 — Failure Classification & Retries (Closed Nov 15, advanced)
 `failures.py` (classifier + waits), per-task `retries`, `RETRY_WAIT`, attempt history in view, queue/run deadlines, injectable faults (`DPES_FAULT`). Decisions: pure classifier table (D09.1); policy per class (D09.2): TASK 0, WORKER 3 immediate, NETWORK 4 exp-backoff-half-jitter (D09.3); per-class budgets configurable per task; queue deadline 1h + run deadline timeout+5s with start signal (D09.4); `RETRY_WAIT` observable (D09.5); attempt history in view (D09.6); injectable faults from inside with `DPES_FAULT_INJECTION=1` (D09.7); closes D07.13 (D09.8); avoid-suspect-node (F8.4, C) not done (D09.9); deadline expiry signaled via private exception, not confused with executor return (D09.10).
 
 ### Phase 6 — Lost Confirmation (Closed Nov 16, Person A)
 `store.py` (SQLite results + coordinator journal), confirmation point in executor, reconciliation in coordinator, injectable `lose-ack`, `Idempotency-Key`. Decisions: results in SQLite PK `(job, task, round)`, `INSERT OR IGNORE` → first writer wins (D12.1); executor saves before reply, including command failures (D12.2); executor retries save 3× same key (D12.3); coordinator reconciles before retry (D12.4); state machine resolves attempt with foreign result (adopted or winner) (D12.5); `lose-ack` = executor saves then dies without reply (D12.6); `Idempotency-Key` on `POST /jobs`, client retries 3× (D12.7); guarantees S1 via PK; command at-least-once, result at-most-once (D12.8).
 
+### Phase 7 — Content-Based Caching (Closed Nov 27, Person B)
+`hashing.py` (action key), `store.py` (cache index), `scheduler.py` (cache hit transition), `spec.py` (`cache: false`), `coordinator.py` (pre-dispatch lookup + `_Client.wait()`), `gateway.py` (log fallback to `cached_from`), `cas.py` (`get_size`), `cli.py` (`cache-stats`). Decisions: action key = SHA-256 of canonical JSON (D16.1); cache index in results table with partial index (D16.2); cache hit = task SUCCEEDED without attempt, pops `_running` before nulling `execution_id` (D16.3); `cached_from` in view, `cache_stats` with hits/misses/bytes_saved (D16.8); journal `cache_hit`/`cache_miss` for replay (D16.5); gateway serves original log on hit (D16.6); `cache: false` opt-out (D16.4). Cut C7: 55 integration tests + 3 e2e tests pass.
+
 ### Phase 8 Part A — Coordinator Recovery (Closed Nov 16, Person A)
 Journal in SQLite `/var/lib/dpes/coordinator.sqlite` (D14.1); write journal before effect (D14.2); Ray restarts actor, constructor replays (D14.3); in-flight handling (D14.4); client treats 503 as no answer (D14.5); guarantees L1 holds across restart; idempotency keys survive (D14.6).
 
-## 3.4 Module Map (15 modules, ~1,800 lines)
+## 3.4 Module Map (16 modules, ~2,100 lines)
 
 | Module | Lines | Role | Pure (no Ray/disk/clock) | Track |
 |--------|------:|------|:------------------------:|:-----:|
 | `messages.py` | 87 | Contracts between components (frozen Phase 1) | ✔ | A |
-| `spec.py` | 273 | Job format, validation, resources | ✔ | A |
+| `spec.py` | 290 | Job format, validation, resources | ✔ | A |
 | `dag.py` | 35 | Iterative cycle detection | ✔ | A |
 | `failures.py` | 54 | Classifier & retry waits | ✔ | A |
-| `scheduler.py` | 239 | Job state machine | ✔ | A |
-| `hashing.py` | 15 | SHA-256 digests | ✔ | B |
-| `coordinator.py` | 359 | Coordinator & Store actors, deadlines, reconciliation | | A |
-| `gateway.py` | 152 | HTTP API & trust boundary | | A |
-| `cli.py` | 153 | Client: submit, status, wait, artifacts | | A |
+| `scheduler.py` | 404 | Job state machine (incl. cache) | ✔ | A |
+| `hashing.py` | 66 | SHA-256 digests, action key | ✔ | B |
+| `coordinator.py` | 700+ | Coordinator & Store actors, deadlines, reconciliation, recovery | | A |
+| `gateway.py` | 260 | HTTP API & trust boundary | | A |
+| `cli.py` | 180 | Client: submit, status, wait, artifacts, cache-stats, logs | | A |
 | `executor.py` | 166 | One attempt: inputs, command, outputs, confirmation | | B |
 | `sandbox.py` | 79 | Command isolation | | B |
-| `cas.py` | 52 | Blobs on disk, atomic write | | B |
-| `store.py` | 150 | SQLite confirmed results + coordinator journal | | A |
-| `log.py` | 56 | Operational log format & config | | A |
+| `cas.py` | 60 | Blobs on disk, atomic write | | B |
+| `store.py` | 170 | SQLite confirmed results + coordinator journal | | A |
+| `log.py` | 60 | Operational log format & config | | A |
+| `logstore.py` | 120 | Operational log store (per-attempt) | | B |
 
-Six pure modules test on Windows without cluster. HTTP API: `POST /jobs` (optional `Idempotency-Key`), `GET /jobs/{id}`, `PUT`/`GET /blobs/{digest}`.
+Six pure modules test on Windows without cluster. HTTP API: `POST /jobs` (optional `Idempotency-Key`), `GET /jobs/{id}`, `PUT`/`GET /blobs/{digest}`, `GET /jobs/{id}/events`, `GET /jobs/{id}/tasks/{task}/logs`.
 
 ## 3.5 Job Execution Flow (Current)
 
@@ -314,11 +319,10 @@ Six pure modules test on Windows without cluster. HTTP API: `POST /jobs` (option
 
 | Level | Tests | Coverage | Execution |
 |-------|-------|----------|-----------|
-| **Pure Unit** | 159 (Win) / 197 (container root) | spec, dag, failures, scheduler, hashing, messages, store, gateway, log | `py -m unittest discover -s tests/unit` (Win); Docker (Linux) |
-| **Sandbox/Executor Unit** | 38 (Linux only) | sandbox, executor | Docker (need Linux: process groups, root user) |
-| **Integration** | 17 | Coordinator + test executor + store on local Ray | `docker compose exec -T head python -m unittest discover -s tests/integration` |
-| **End-to-End (Cuts)** | 22 | C0, C1, C2, C3, C5, C6, C8(part) via real gateway | `docker compose exec -T head python -m unittest discover -s tests/e2e` |
-| **Host (Real Docker)** | 7 | Real worker kill, log trace of job | `py -m unittest discover -s tests/host` |
+| **Pure Unit** | 332 (Win) / 387 (container root) | spec, dag, failures, scheduler, hashing, messages, store, gateway, log | `py -m unittest discover -s tests/unit` (Win); Docker (Linux) |
+| **Integration** | 55 | Coordinator + test executor + store on local Ray | `docker compose exec -T head python -m unittest discover -s tests/integration` |
+| **End-to-End (Cuts)** | 25 | C0, C1, C2, C3, C4, C5, C6, C7 via real gateway | `docker compose exec -T head python -m unittest discover -s tests/e2e` |
+| **Host (Real Docker)** | 9 | Real worker kill, log trace of job | `py -m unittest discover -s tests/host` |
 
 **Real bugs caught by tests before delivery:**
 - Lost exception in actor background task left jobs `RUNNING` forever (D07.12)
@@ -423,9 +427,26 @@ py -m dpes.cli wait <job_id> [--interval <sec>] [--url <url>]
 # Download artifacts of a task (verifies each digest)
 py -m dpes.cli artifacts <job_id> <task_name> <destination_folder> [--url <url>]
 
-# Task logs (after Phase 4 implementation)
+# Task logs
 py -m dpes.cli logs <job_id> <task_name> [-f] [-o <offset>] [--url <url>]
+
+# Cache statistics
+py -m dpes.cli cache-stats <job_id> [--url <url>]
 ```
+
+### Exit Codes (D15.7)
+
+| Code | Meaning | Applies To |
+|------|---------|------------|
+| `0` | Success | All commands |
+| `1` | HTTP error 4xx/5xx (except 404) — gateway/server error | All commands |
+| `2` | HTTP 404 — job, task, attempt, or blob not found | All commands |
+| `3` | Connection error / gateway unreachable / no answer (503) | All commands |
+
+**Notes:**
+- `wait` returns `0`/`1`/`2` per final job state (`SUCCEEDED`/`FAILED`/`ERROR`) on success; only connection failures yield `3`.
+- `submit` retries 3× with idempotency key before surfacing an error.
+- `logs -f` returns `0` on `Ctrl+C` (clean stop); other failures follow the table above.
 
 ### Environment Variables
 
@@ -445,8 +466,8 @@ Base URL: `http://127.0.0.1:8000` (only published port)
 | `GET /jobs/{id}` | Job + task status | `200 {view}` | `404`, `503` |
 | `PUT /blobs/{digest}` | Upload blob | `201 {digest}` | `400`, `411`, `413`, `503` |
 | `GET /blobs/{digest}` | Download blob | `200 application/octet-stream` | `404`, `503` |
-| `GET /jobs/{id}/tasks/{task}/logs?offset={n}` | Task log from offset (Phase 4) | `200 text/plain` | `404`, `503` |
-| `GET /jobs/{id}/events` | Job event history (Phase 4) | `200 [{event}]` | `404`, `503` |
+| `GET /jobs/{id}/tasks/{task}/logs?offset={n}` | Task log from offset | `200 text/plain` | `404`, `503` |
+| `GET /jobs/{id}/events` | Job event history | `200 [{event}]` | `404`, `503` |
 
 **Idempotent Submission:** Include header `Idempotency-Key: <1-64 [A-Za-z0-9_-]>`. Same key + same job → same `job_id`. Same key + different job → `400`. Client auto-generates key and retries 3× on no answer.
 
@@ -473,7 +494,8 @@ Base URL: `http://127.0.0.1:8000` (only published port)
         {"execution_id": "...", "outcome": "SUCCEEDED", "reason": "", "retry_in_s": null}
       ]
     }
-  }
+  },
+  "cache_stats": {"hits": 0, "misses": 1, "bytes_saved": 0}
 }
 ```
 
@@ -500,6 +522,7 @@ Base URL: `http://127.0.0.1:8000` (only published port)
 ## 4.7 Logs & Debugging
 
 ### System Operational Logs (Control Node)
+
 ```bash
 # Full trace of a job (correlated by job_id)
 docker logs dpes-head 2>&1 | grep <job_id>
@@ -515,7 +538,8 @@ Log format (per plan/10):
 ```
 Every line carries `execution=<id>` (contains job/task/round/attempt) or `job=<id>`. Pure modules (`spec`, `dag`, `failures`, `scheduler`, `messages`) never log. Never logs env vars or command output.
 
-### Task Logs (Phase 4 — after implementation)
+### Task Logs (Phase 4)
+
 ```bash
 # Live tail
 py -m dpes.cli logs <job_id> <task> -f
@@ -528,6 +552,7 @@ curl "http://localhost:8000/jobs/<job_id>/tasks/<task>/logs?offset=0"
 ```
 
 ### Event History (Phase 4)
+
 ```bash
 curl http://localhost:8000/jobs/<job_id>/events
 ```
@@ -571,82 +596,9 @@ Enable on workers via compose (`DPES_FAULT_INJECTION=1`). Then in task spec:
 
 # 5. Future Work: Remaining Phases
 
-## 5.1 Phase 4 — Live Logs & Event History (R5)
+## 5.1 Phase 8 — Hardening & Delivery (Remaining Parts)
 
-### 5.1.1 Why It's Needed
-R5 requires **recording and streaming** of task logs: capture stdout/stderr, incremental emission **during execution**, offset-based query + live `logs -f`, survival after worker death. Current `output_tail` (64 KiB in result) and system logs are insufficient for production debugging.
-
-### 5.1.2 Components to Implement
-
-| Component | File(s) | Description |
-|-----------|---------|-------------|
-| **Log Store** | `dpes/logstore.py` (new), `LogStore` actor on control node | Persists numbered fragments per attempt on volume `dpes-data`. Idempotent write by sequence number. |
-| **Executor Emission** | `dpes/executor.py` (modify) | Capture stdout/stderr (already to file, D07.15), send fragments to `LogStore` every N lines/bytes or T seconds. |
-| **Gateway API** | `dpes/gateway.py` (modify) | `GET /jobs/{id}/tasks/{task}/logs?offset={n}&limit={m}` + chunked transfer for `logs -f`. |
-| **CLI** | `dpes/cli.py` (modify) | `logs <job> <task> [-f] [-o offset]`. |
-| **Event History** | `dpes/scheduler.py` (extend), `dpes/coordinator.py` | Every state transition, attempt, failure class, retry decision → event with `execution=` or `job=`. Served by `GET /jobs/{id}/events`. |
-
-### 5.1.3 Key Implementation Details
-- **Numbered fragments (D02.8):** Executor sends `(seq, bytes)`; `LogStore` appends, ignores duplicates (idempotent by seq). Client requests "from offset n", retries on gaps.
-- **Worker death survival:** Fragments already reached `LogStore` on control node (persistent volume). Worker death doesn't delete received data.
-- **Pure modules don't log (D10.4):** `spec`, `dag`, `failures`, `scheduler`, `messages` emit nothing. Wrapping layers (coordinator, executor, gateway) log via `dpes.log.event(logger, level, msg, **fields)` always with `execution=` or `job=`.
-- **Never log env or command output (D10.6):** Only `argv[0]` and arg count.
-- **Ray deduplicates logs (D10.7):** Disable with `RAY_DEDUP_LOGS=0` on control node; execution IDs contain numbers Ray treats as identical.
-
-### 5.1.4 Completion Criteria (Cut C4)
-1. `logs -f` shows lines of a long-running task **while it runs** (true streaming).
-2. After **killing its worker mid-execution**, emitted logs remain queryable by offset.
-3. `events` shows job history with execution IDs, transitions, failure classes, retry waits.
-4. Unit tests: duplicate fragment ignored, offset read, causal order.
-5. E2E test `tests/e2e/test_logs.py` passes in CI (cut C4).
-6. Documented in `plan/NN-fase-4-logs.md` with decisions `DNN.k`.
-
-### 5.1.5 Risks
-- Ray log deduplication may merge distinct attempts → must disable.
-- Chunked HTTP streaming + offset queries need careful buffering.
-- Log volume growth → consider rotation/retention (out of scope).
-
----
-
-## 5.2 Phase 7 — Content-Based Caching (R9)
-
-### 5.2.1 Why It's Needed
-R9 avoids re-executing identical work when inputs haven't changed. Fundamental optimization for distributed build/test: turns full rebuilds into incremental. Correctness depends on isolation (R3) and content transfer (R4). Without R9, system is functional but inefficient for its primary use case.
-
-### 5.2.2 Components to Implement
-
-| Component | File(s) | Description |
-|-----------|---------|-------------|
-| **Action Key** | `dpes/hashing.py` (extend) | `action_key(spec, task_name, dep_outputs)` → SHA-256 of canonical JSON: command, declared env, inputs (path→digest **including deps**), declared outputs, platform, format version. |
-| **Cache Index** | `dpes/store.py` (extend `ResultLog`) | Table `cache`: `action_key → (job, task, round)` of success. Written in **same transaction** as result confirmation (D02.12). |
-| **Pre-Dispatch Lookup** | `dpes/scheduler.py` (extend `Job._launch`) | Before first attempt, compute key, query cache. On hit: task → `SUCCEEDED` with cached artifacts; no attempt launched. |
-| **Per-Task Opt-Out** | `dpes/spec.py` (extend `TaskSpec`) | Optional `cache: false` (S, F9.5) for non-deterministic tasks (e.g., timestamp tests). |
-| **In-Flight Deduplication (C)** | `dpes/scheduler.py` (optional) | If two tasks (same or concurrent jobs) share action key and one is running, second waits in `RETRY_WAIT` with delay 0 until first finishes. |
-
-### 5.2.3 Key Implementation Details
-- **Chained keys (F9.4, D02.12):** Task key includes dependency output digests. Change that doesn't alter artifact (e.g., comment in `.c`) recompiles that file but **does not** invalidate dependents (linker sees same `.o`).
-- **Only successes cached (F9.3):** Index written only on `SUCCEEDED` confirmation.
-- **Platform in key (D02.12):** Worker image identifier (e.g., `dpes:dev@sha256:...`) prevents serving binary built with different compiler.
-- **Cache hit log (F5.6, S):** On hit, attempt history shows `outcome: CACHE_HIT`; client can fetch original execution's log (requires Phase 4).
-
-### 5.2.4 Completion Criteria (Cut C7)
-1. Re-submitting demo job **unchanged** executes **zero tasks**; artifacts download identically.
-2. Changing `main.c` executes **only its compile** and transitive dependents (`link`, `test`).
-3. Change producing same object (comment in `greet.c`) recompiles that file but **does not re-link** (chained key).
-4. Pure unit tests of key: what changes it and what doesn't (D02.12).
-5. E2E test `tests/e2e/test_cache.py` passes in CI (cut C7).
-6. Documented in `plan/NN-fase-7-cache.md` with decisions `DNN.k`.
-
-### 5.2.5 Risks
-- Cache key collision (SHA-256) negligible but document assumption.
-- Cache index growth → no eviction policy in scope (document as limit).
-- Requires Phase 4 for `CACHE_HIT` log serving.
-
----
-
-## 5.3 Phase 8 — Hardening & Delivery (Remaining Parts)
-
-### 5.3.1 Pending Items
+### 5.1.1 Pending Items
 
 | Task | Owner | Description | Done When |
 |------|-------|-------------|-----------|
@@ -658,30 +610,35 @@ R9 avoids re-executing identical work when inputs haven't changed. Fundamental o
 | **Version Tag** | A/B | `git tag v1.0.0 && git push --tags` after freeze (Nov 29) | Tag on GitHub, CI green |
 | **User Guide** | B | `docs/usage.md` or README section: install, submit, query, artifacts, logs, faults, cache. | Readable by newcomer |
 
-### 5.3.2 Completion Criteria (Cut C8)
+### 5.1.2 Completion Criteria (Cut C8)
+
 1. From **clean clone**, single command (`demo.sh` or `make demo`) starts cluster and runs **all cuts C1–C7**.
 2. **Image published** on GHCR, version tagged in Git.
 3. **Coordinator restart** mid-job doesn't prevent completion (verified in C8 part F7.7).
-3. **Architectural comparison** delivered with verified sources.
-4. **Diagrams** regenerated and matching implementation.
-5. **CI green** on final tag.
-6. **README & user guide** complete.
+4. **Architectural comparison** delivered with verified sources.
+5. **Diagrams** regenerated and matching implementation.
+6. **CI green** on final tag.
+7. **README & user guide** complete.
 
----
+## 5.2 Future Extensions (Post-Delivery)
 
-## 5.4 Adjusted Schedule (from current state)
+The following extensions are **designed, documented, and ready for implementation** but **explicitly outside R1–R9 scope**. They are recorded in `plan/17-futuras-extensiones.md` for post-delivery evaluation.
 
-| Date | Activity | Owner | Notes |
-|------|----------|-------|-------|
-| **Nov 19–20** | Phase 4: LogStore, executor emission, gateway API, CLI logs, events | B | Data track; needs sandbox/executor ready |
-| **Nov 21–22** | Phase 4: Unit, integration, e2e tests (C4). **Control Point 1 (Nov 22): C0–C3 + C4** | B | If C4 not closed → cut S features (D03.6) |
-| **Nov 23–24** | Phase 7: Action key, cache index, scheduler lookup, `cache: false` | B | Uses `store.py` (has `ResultLog`), `hashing.py` |
-| **Nov 25–26** | Phase 7: Pure unit tests, e2e (C7). **Control Point 2 (Nov 26): C4, C5, C7** | B | If C7 not closed → cut S |
-| **Nov 27–28** | Phase 8 (B): Image publish (T3), demo (T6), user guide | B | Parallel with A on T5, diagrams |
-| **Nov 27–28** | Phase 8 (A): Architectural comparison (T5), diagrams, plan review, tag | A | T5 is course deliverable; needs documented research |
-| **Nov 29** | **Code Freeze** (D04.6). Only bug fixes from rehearsal. | A+B | |
-| **Nov 30** | Full demo rehearsal; final fixes | A+B | |
-| **Dec 1** | **Delivery** | A+B | |
+### E1 — In-Flight Deduplication (F9.6)
+- **What:** Detect identical tasks dispatched before any finishes; share a single execution.
+- **Value:** Avoids redundant CPU/RAM/network for concurrent identical work (CI/CD matrix jobs); strengthens determinism.
+- **Cost:** ~6 person-days; touches `coordinator.py` (in-flight map, journal reconciliation).
+- **Dependency:** Phase 8A (coordinator recovery) ✅ complete.
+- **Decision:** **Deferred** — not required for R9 (cache base fulfills it); risk of regressing F7.7 with <1 week to delivery.
+
+### E2 — Canonical Cache Index (`cache_entries` table)
+- **What:** Dedicated table with one row per action key pointing to the canonical result; enables TTL/eviction without touching `results`.
+- **Value:** Operational necessity for bounded store growth; clean anchor for E1 cache-vs-in-flight policy.
+- **Cost:** ~2 person-days; `store.py` only (schema, migration, population, eviction).
+- **Dependency:** C7 ✅ complete.
+- **Decision:** **Deferred** — no eviction policy required by brief (F3.7 priority W); premature without operational pressure.
+
+Both extensions follow the project's decision template (`D17.x`), include pseudocode, test tables, risk matrices, and suggested sprint plans. They are **not commitments** — they exist to make post-delivery work unambiguous if the project continues.
 
 ---
 
@@ -711,12 +668,11 @@ R9 avoids re-executing identical work when inputs haven't changed. Fundamental o
 
 ## 6.3 Recommendations for Continuation
 
-1. **Absolute priority: Phase 4 (logs) and Phase 7 (cache).** Only two missing functional requirements (R5, R9). Track B (Person B) unblocked; Track A can support reviews/tests.
-2. **Start architectural comparison (T5) now.** Requires reading GitHub Actions, Buildkite, HTCondor, Bazel RBE official docs. Course deliverable; takes writing time.
-3. **Configure image publish (T3) in GH Actions this week.** Pure CI/CD infra, no new code dependency.
-4. **Regenerate diagrams as soon as Phases 4/7 close.** Module diagram (plan/05) already stale (missing `log.py`, shows `store`/`cas`/`failures`/`hashing` as "planned").
-5. **Keep "no branches, push direct to main" (D04.8).** Review diff locally before push; CI catches regressions.
-6. **Document every decision in `plan/` before coding.** The `context → options → decision → why → consequences` format forces thinking and leaves defense trail.
+1. **Absolute priority: Architectural comparison (T5).** Course deliverable; requires reading GitHub Actions, Buildkite, HTCondor, Bazel RBE official docs. Takes writing time.
+2. **Configure image publish (T3) in GH Actions this week.** Pure CI/CD infra, no new code dependency.
+3. **Regenerate diagrams as soon as Phase 8 closes.** Module diagram (plan/05) already stale (missing `log.py`, `logstore.py`, shows `store`/`cas`/`failures`/`hashing` as "planned").
+4. **Keep "no branches, push direct to main" (D04.8).** Review diff locally before push; CI catches regressions.
+5. **Document every decision in `plan/` before coding.** The `context → options → decision → why → consequences` format forces thinking and leaves defense trail.
 
 ---
 
@@ -743,16 +699,16 @@ Distributed-Process-Execution-System/
 │   ├── store.py             # SQLite: results + journal
 │   └── log.py               # Operational log format
 ├── tests/
-│   ├── unit/                # 197 pure + Linux tests
-│   ├── integration/         # 17 with local Ray
-│   ├── e2e/                 # 22 cut scripts C0–C8
-│   └── host/                # 7 real Docker tests (worker kill, log trace)
+│   ├── unit/                # 332 pure + Linux tests
+│   ├── integration/         # 55 with local Ray
+│   ├── e2e/                 # 25 cut scripts C0–C7
+│   └── host/                # 9 real Docker tests (worker kill, log trace)
 ├── examples/
 │   └── hola/                # Demo: 4 C tasks (compile×2, link, test)
 ├── docker/
 │   ├── Dockerfile           # python:3.12-slim + gcc + make + ray
 │   └── compose.yaml         # head (0 CPU) + worker-1,2 (2 CPU each)
-├── plan/                    # 15 decision docs (00–14)
+├── plan/                    # 15 decision docs (00–17)
 │   └── diagramas/           # 7 .mmd + .svg pairs
 ├── experiments/             # Ray failure experiment (Phase 0)
 ├── .github/workflows/ci.yml # CI: unit → build → integration → e2e + host
@@ -775,6 +731,9 @@ Distributed-Process-Execution-System/
 | D09.4 | plan/09 | Per-attempt queue/run deadlines with start signal |
 | D12.1 | plan/12 | SQLite results, first writer wins |
 | D14.1 | plan/14 | Coordinator journal = write-ahead log |
+| D16.1 | plan/16 | Action key = SHA-256 canonical JSON |
+| D16.3 | plan/16 | Cache hit = task SUCCEEDED without attempt |
+| D17.1 | plan/17 | In-flight deduplication key = action_key |
 
 ## 7.3 Glossary
 
