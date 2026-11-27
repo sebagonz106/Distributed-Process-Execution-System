@@ -1,8 +1,8 @@
 # 00 — Contexto, alcance y restricciones
 
-- **Fecha:** 2026-11-14
+- **Fecha:** 2026-11-27
 - **Estado:** vigente
-- **Paso:** preparación del proyecto (todavía no hay código)
+- **Paso:** proyecto completo (8 de 9 fases cerradas, entrega 1 dic 2026)
 
 Este documento fija el punto de partida: qué se pide, qué viene impuesto y qué
 queda por decidir. Cada paso posterior añade un documento numerado en esta
@@ -43,7 +43,7 @@ identificador y debe quedar enlazada al paso que la resuelve y a sus pruebas.
 | R6 | Clasificación de fallos de tarea, trabajador y red | 5 | cumplido (C5, 2026-11-15) |
 | R7 | Tratamiento del caso «la tarea terminó, pero se perdió la confirmación» | 6, 8 | cumplido (C6, 2026-11-16); el coordinador sobrevive a su reinicio (F7.7, plan/14) |
 | R8 | Políticas de reintento según el tipo de fallo | 5 | cumplido (C5, 2026-11-15) |
-| R9 | Caché basada en contenido para evitar trabajo idéntico cuando las entradas no cambian | 7 | planificado |
+| R9 | Caché basada en contenido para evitar trabajo idéntico cuando las entradas no cambian | 7 | ✅ cumplido (C7, 2026-11-27) |
 
 Las features en que se descompone cada requisito están en
 [01-analisis-de-features.md](01-analisis-de-features.md); las fases y el corte
@@ -86,10 +86,9 @@ No son decisiones del diseño: vienen dadas por el encargo y acotan todo lo dem�
   (Ray, Docker, CI) y el README existente del repo están en inglés.
 - **Estado:** confirmada el 2026-11-14.
 
-## 5. Decisiones abiertas
+## 5. Decisiones de arquitectura (cerradas)
 
-Se listaron aquí para que ninguna se tomara por omisión. Todas quedaron
-resueltas en [02-arquitectura.md](02-arquitectura.md), aprobado el 2026-11-14.
+Todas las decisiones abiertas iniciales quedaron resueltas en [02-arquitectura.md](02-arquitectura.md) (aprobado 2026-11-14) y se implementaron durante el proyecto. Quedan registradas aquí para trazabilidad histórica:
 
 | ID | Pregunta | Requisitos afectados | Resuelta en |
 |----|----------|----------------------|-----------|
@@ -104,6 +103,8 @@ resueltas en [02-arquitectura.md](02-arquitectura.md), aprobado el 2026-11-14.
 | A9 | Framework de pruebas (`unittest` de la biblioteca estándar por defecto) y plataforma de CI/CD (GitHub Actions, por estar el repo en GitHub). | — | D02.13, D02.14 |
 | A10 | Topología de despliegue en Docker: nodos de Ray, redes y cómo se inyectan fallos para la demostración. | R6, R7 | D02.15 |
 
+**Todas las decisiones de arquitectura están cerradas y reflejadas en la implementación final.**
+
 ## 6. Riesgos conocidos
 
 - **Ray en Windows.** El soporte de Ray en Windows es limitado; las máquinas de
@@ -111,7 +112,9 @@ resueltas en [02-arquitectura.md](02-arquitectura.md), aprobado el 2026-11-14.
   en contenedores Linux, lo que además hace que local y CI sean el mismo entorno.
 - **Solapamiento con Ray (A1).** Es el riesgo principal de evaluación: usar las
   facilidades de Ray sin modelar explícitamente los fallos deja la mitad de la
-  orientación sin evidencia propia.
+  orientación sin evidencia propia. **Mitigado:** núcleo puro (`scheduler.Job`,
+  `failures.py`, `scheduler.py`) sin Ray; Ray solo como sustrato (clúster,
+  colocación, transporte).
 - **Crecimiento sin cota del almacén de logs (R5) — cerrado (D15.13,
   2026-11-21).** Nada borraba `/var/lib/dpes/logs` ni limitaba la salida de un
   intento, y ese volumen es también el de los blobs, `results.sqlite` y
@@ -125,6 +128,19 @@ resueltas en [02-arquitectura.md](02-arquitectura.md), aprobado el 2026-11-14.
   desplazamiento— y barrido de los intentos superados al cerrar el trabajo. Lo
   que queda es elegir los números, que es configuración. Análisis, opciones y
   decisión en [15-fase-4-logs.md](15-fase-4-logs.md) §7.6.
+- **Punto único de fallo en nodo de control.** El nodo de control (gateway,
+  coordinador, almacén) no está replicado; la durabilidad de los datos
+  guardados está garantizada (SQLite en volumen persistente), no la disponibilidad.
+  **Mitigación post-entrega:** réplicas con leader election (Raft) + estado replicado.
+- **Crecimiento sin cota del diario del coordinador.** El diario SQLite no se
+  compacta; crece linealmente con los trabajos. **Mitigación post-entrega:**
+  checkpoint periódico de trabajos terminados.
+- **Aislamiento incompleto de la tarea.** Una tarea puede leer FS del worker,
+  escribir `/tmp`, usar red, escapar grupo de procesos vía `setsid`.
+  **Mitigación post-entrega:** namespaces de usuario/proceso/red (F3.7) o contenedor por tarea (gVisor/Kata).
+- **Sin autenticación/autorización.** Gateway en `127.0.0.1` sin TLS ni tokens.
+  **Mitigación post-entrega:** mTLS + tokens en gateway; inyección de fallos
+  solo en clúster de prueba (`DPES_FAULT_INJECTION=1`).
 
 ## Convención de esta carpeta
 

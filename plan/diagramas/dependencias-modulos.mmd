@@ -13,6 +13,7 @@ flowchart TD
   cas["cas.py<br/>blobs"]
   failures["failures.py<br/>clasificador y política"]
   hashing["hashing.py<br/>digests"]
+  log["log.py<br/>formato y configuración<br/>de log"]
 
   cli -. "HTTP" .-> gateway
   gateway -. "llama" .-> coordinator
@@ -39,14 +40,11 @@ flowchart TD
     L1["Puro: sin Ray,<br/>sin disco, sin reloj"]
     L2["Usa Ray"]
     L3["Procesos, red<br/>o disco"]
-    L4["Previsto en<br/>fases posteriores"]
   end
 
   classDef puro fill:#fef9c3,stroke:#a16207,color:#111827
   classDef ray fill:#dbeafe,stroke:#1d4ed8,color:#111827
   classDef io fill:#f3f4f6,stroke:#374151,color:#111827
-  classDef previsto fill:#ffffff,stroke:#9ca3af,color:#6b7280,stroke-dasharray:5 4
-  class scheduler,spec,dag,messages,L1 puro
-  class coordinator,L2 ray
-  class cli,gateway,executor,sandbox,logstore,L3 io
-  class store,cas,failures,hashing,L4 previsto
+  class scheduler,spec,dag,messages,failures,hashing,log,L1 puro
+  class coordinator,store,L2 ray
+  class cli,gateway,executor,sandbox,logstore,cas,L3 io
