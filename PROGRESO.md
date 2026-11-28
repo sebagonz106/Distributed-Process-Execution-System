@@ -54,9 +54,12 @@ con su clave encadenada y un fallo de cada clase. Con una red lenta, la
 construcción de la imagen fallaba al descargar Ray; ahora `pip` espera más y
 reintenta ([plan/18](plan/18-fase-8-verificacion-y-entrega.md), D18.1).
 
-De la Fase 8 falta, en este orden (D18.2): poner al día el informe técnico, la
-demostración desde un clon limpio (T6) con la publicación de la imagen (T3),
-un README con lo básico y, al final, la versión etiquetada. Ya están el
+El informe técnico y su manual están al día con el código
+([plan/18](plan/18-fase-8-verificacion-y-entrega.md) §5).
+
+De la Fase 8 falta, en este orden (D18.2): la demostración desde un clon
+limpio (T6) con la publicación de la imagen (T3), un README con lo básico y,
+al final, la versión etiquetada. Ya están el
 coordinador que sobrevive a su reinicio (A, [plan/14](plan/14-fase-8-recuperacion-del-coordinador.md)),
 la comparación arquitectónica y el informe con el manual (B).
 

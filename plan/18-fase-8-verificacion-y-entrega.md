@@ -1,8 +1,8 @@
 # 18 — Fase 8, parte B: verificación en Linux y entrega
 
 - **Fecha:** 2026-11-28
-- **Estado:** en curso. La verificación completa en Linux está hecha (§3);
-  quedan el informe al día, la demostración desde un clon limpio (T6), la
+- **Estado:** en curso. La verificación completa en Linux (§3) y el informe al
+  día (§5) están hechos; quedan la demostración desde un clon limpio (T6), la
   publicación de la imagen (T3), el README y la versión etiquetada
 - **Quién:** personas A y B (D04.7)
 - **Paso:** Fase 8 de [03-fases-y-dependencias.md](03-fases-y-dependencias.md),
@@ -18,7 +18,7 @@
 |-----|--------|
 | Verificación completa en una máquina Linux, fuera de la CI | Hecha (§3) |
 | La imagen se construye también con una red lenta | D18.1 |
-| Informe técnico al día con lo construido | Pendiente |
+| Informe técnico al día con lo construido | Hecho (§5) |
 | T6: demostración desde un clon limpio | Pendiente |
 | T3: publicación de la imagen | Pendiente |
 | README con lo básico | Pendiente |
@@ -130,3 +130,38 @@ Ninguno de los tres pidió cambiar el código del sistema.
 | D18.1: el `Dockerfile` se construye desde cero | `docker compose -f docker/compose.yaml build --no-cache head` | En verde en 2 min 34 s; la capa de pip, 58 s |
 | D18.1: nada queda en la imagen | `docker run --rm --entrypoint env dpes:dev` | Ni `PIP_DEFAULT_TIMEOUT` ni `PIP_RETRIES` |
 | D18.1: la imagen sigue sirviendo | Unitarias como root dentro de la imagen nueva | 400 en verde; la CI completa, al subir el cambio |
+
+## 5. Informe técnico al día
+
+[docs/TECHNICAL_REPORT.md](../docs/TECHNICAL_REPORT.md) describía el estado
+del 27 de noviembre (`fb4be46`). Se contrastó cada cifra, valor por defecto,
+orden del cliente y punto de la API con el código, y se corrigió lo que no
+coincidía:
+
+| Qué decía | Qué hay |
+|-----------|---------|
+| Python 3.13 | 3.12 en la imagen y en la CI; el cliente también corre en 3.13 |
+| La CI publica la imagen en GHCR | La CI no publica nada todavía (T3) |
+| 421 pruebas: 332 unitarias y 25 de extremo a extremo | 501: 400 unitarias, 55 de integración, 37 de extremo a extremo y 9 desde el anfitrión |
+| 16 módulos y unas 2 100 líneas; `logstore.py` como log operativo | 15 módulos y unas 3 600 líneas; `logstore.py` guarda los logs de las tareas, y el operativo es `log.py` |
+| `--url` detrás del comando | Es una opción global y va delante; detrás, el cliente la rechaza |
+| `inputs` como mapa en el fichero del trabajo | Una lista de rutas en el fichero; `submit` sube cada una y envía el mapa ruta → digest |
+| Código 3 también para un `503` | `submit` y `wait` reintentan ante un `503` y, si sigue, salen con 1; el 3 es no llegar a la pasarela |
+| T5 y los diagramas, pendientes; problemas comunes de antes de las Fases 4, 5 y 8 | Hechos; la tabla de problemas recoge los del sistema actual |
+
+Se añadió al manual lo que faltaba:
+
+- los requisitos en Linux y los argumentos de construcción de D18.1;
+- el log de una tarea por HTTP (desplazamiento, seguimiento, rangos de bytes)
+  y sus dos topes (D15.13);
+- los campos reales de la vista, los resultados de cada intento y los tipos de
+  evento;
+- las variables de entorno del sistema;
+- cómo correr las cuatro suites (§4.10);
+- tres límites conocidos: el actor del almacén no se reinicia, los
+  trabajadores no vuelven solos a un nodo de control reiniciado aparte (D14.6),
+  y `wait` comparte sus códigos de salida con los fallos de una petición
+  (D15.7).
+
+Cada valor nuevo del manual sale del código: plazos, topes, límites de tamaño,
+nombres de campos y de eventos, y códigos de salida.
