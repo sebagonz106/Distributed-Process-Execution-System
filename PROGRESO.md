@@ -39,22 +39,21 @@
 | ✅ | Comparación arquitectónica con GitHub Actions, Buildkite, HTCondor y Bazel, T5 ([docs/ARCHITECTURE_COMPARISON.md](docs/ARCHITECTURE_COMPARISON.md)) | B |
 | ✅ | Informe técnico y manual de uso ([docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md)) | B |
 
-## Siguiente: CI en verde y 8 · Entrega (A y B)
+## Siguiente: 8 · Entrega (A y B)
 
-**La CI de `main` está en rojo desde el 26 nov** (último verde: `fcefb9b`). Dos
-pruebas de extremo a extremo de `test_dag` esperaban el código de salida 3 al
-rechazarse un trabajo, y el cliente da 1 desde la unificación de los códigos de
-salida (`974f7f5`, D15.7); al caer ese paso, las pruebas desde el anfitrión no
-corrían. Corregidas el 1 dic: en local pasan todos los niveles, falta
-confirmarlo en la CI.
+**La CI de `main` vuelve a estar en verde** (ejecución 46711724701, sobre
+`17db1da`). Estuvo en rojo del 26 nov al 1 dic: dos pruebas de extremo a
+extremo de `test_dag` esperaban el código de salida 3 al rechazarse un trabajo,
+y el cliente da 1 desde la unificación de los códigos de salida (`974f7f5`,
+D15.7); al caer ese paso, las pruebas desde el anfitrión no corrían.
 
-De la Fase 8 falta: la CI en verde, publicar la imagen (T3), la demostración
-desde un clon limpio (T6) y la versión etiquetada. Ya están el coordinador que
-sobrevive a su reinicio (A, [plan/14](plan/14-fase-8-recuperacion-del-coordinador.md)),
+De la Fase 8 falta: publicar la imagen (T3), la demostración desde un clon
+limpio (T6), un README con lo básico y la versión etiquetada. Ya están el
+coordinador que sobrevive a su reinicio (A, [plan/14](plan/14-fase-8-recuperacion-del-coordinador.md)),
 la comparación arquitectónica y el informe con el manual (B).
 
-Pruebas hoy, en verde en el clúster local: 400 unitarias (345 en Windows), 55
-de integración, 37 de extremo a extremo y 9 desde el anfitrión.
+Pruebas hoy, en verde en la CI: 400 unitarias (345 en Windows), 55 de
+integración, 37 de extremo a extremo y 9 desde el anfitrión.
 
 Los contratos de `dpes/messages.py` quedaron congelados al cerrar la Fase 1
 sin que B los revisara; cambiarlos ahora requiere una decisión escrita

@@ -264,15 +264,15 @@ A, [plan/14](plan/14-fase-8-recuperacion-del-coordinador.md); corte
 `tests/e2e/test_restart.py`); y de Sebastian, la comparación arquitectónica
 (T5), el informe técnico con el manual de uso y los diagramas regenerados.
 Falta: publicar la imagen (T3; la CI no publica nada), la demostración desde un
-clon limpio (T6) y la versión etiquetada (no hay etiquetas).
+clon limpio (T6), un README con lo básico (hoy solo tiene el título) y la
+versión etiquetada (no hay etiquetas).
 
-**La CI de `main` está en rojo desde el 2026-11-26** (último verde:
-`fcefb9b`). En la última ejecución (46489959949, sobre `6f8dd7f`) fallan dos
-pruebas de `tests/e2e/test_dag.py`: esperan el código 3 al rechazarse un
-trabajo, y el cliente devuelve 1 desde la unificación de los códigos de salida
-(`974f7f5`, D15.7). Al caer ese paso no corren las pruebas desde el
-anfitrión. Corregidas el 2026-12-01 para esperar `EXIT_HTTP_ERROR`: en local
-pasan todos los niveles; falta confirmarlo en la CI.
+La CI de `main` estuvo en rojo del 2026-11-26 al 2026-12-01: dos pruebas de
+`tests/e2e/test_dag.py` esperaban el código 3 al rechazarse un trabajo, y el
+cliente devuelve 1 desde la unificación de los códigos de salida (`974f7f5`,
+D15.7); al caer ese paso no corrían las pruebas desde el anfitrión. Con las
+pruebas corregidas para esperar `EXIT_HTTP_ERROR`, la CI vuelve a estar en
+verde (ejecución 46711724701, sobre `17db1da`).
 
 Uso desde Windows con el clúster levantado:
 `py -m dpes.cli submit examples/hola/job.json`, `py -m dpes.cli wait <id>`,
