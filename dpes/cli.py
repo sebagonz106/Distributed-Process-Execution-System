@@ -25,8 +25,7 @@ from dpes.spec import is_workspace_path
 EXIT_BY_STATE = {"SUCCEEDED": 0, "FAILED": 1, "ERROR": 2}
 EXIT_HTTP_ERROR = 1  # the gateway refused or broke, other than 404 (D15.7)
 EXIT_NOT_FOUND = 2  # 404: no such job, task or attempt (D15.7)
-# No answer at all (D15.7); and, for now, every failure of the other commands.
-EXIT_REQUEST_FAILED = 3
+EXIT_REQUEST_FAILED = 3  # no answer at all (D15.7)
 
 READ_CHUNK = 8192  # bytes asked of a followed log per read
 

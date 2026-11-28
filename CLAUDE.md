@@ -165,14 +165,23 @@ decisión aprobada requiere una decisión nueva que la sustituya.
   **campos)`, siempre con `execution=` o `job=`; los módulos puros no registran;
   nunca se registra el entorno ni la salida de una tarea (D10.4–D10.6).
 - [plan/13-informe-tecnico.md](plan/13-informe-tecnico.md): informe técnico
-  del estado al 2026-11-16 (commit `dd605e8`): requisitos con su evidencia,
-  arquitectura construida, garantías, verificación, desviaciones, límites y lo
-  que falta.
+  del estado, rehecho por Sebastian el 2026-11-27 (corte en `fb4be46`):
+  requisitos con su evidencia, arquitectura construida, garantías,
+  verificación, desviaciones, límites y lo que falta.
 - [plan/14-fase-8-recuperacion-del-coordinador.md](plan/14-fase-8-recuperacion-del-coordinador.md):
   Fase 8, parte A (F7.7). El coordinador escribe en un diario SQLite cada
   llamada a su máquina de estados antes de hacerla; Ray lo reinicia y el
   constructor repite el diario. Los intentos que quedaron en vuelo se
   reconcilian o cuentan como `WORKER`.
+- [plan/15-fase-4-logs.md](plan/15-fase-4-logs.md) y
+  [plan/16-fase-7-cache.md](plan/16-fase-7-cache.md): Fases 4 y 7, de
+  Sebastian (persona B).
+- [plan/17-futuras-extensiones.md](plan/17-futuras-extensiones.md): registro
+  de extensiones candidatas tras el corte C7.
+- Fuera de `plan/`, en inglés:
+  [docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md) (informe técnico y
+  manual de uso) y [docs/ARCHITECTURE_COMPARISON.md](docs/ARCHITECTURE_COMPARISON.md)
+  (comparación arquitectónica, T5).
 
 Al empezar una fase se crea su documento con el siguiente número libre (D04.5).
 
@@ -240,12 +249,30 @@ confirmación en el ejecutor, reconciliación en el coordinador, fallo inyectabl
 `lose-ack` y `Idempotency-Key`. R7 cumplido. Pendientes de B: Fases 4 y 7;
 después, la 8 (de los dos).
 
-Fase 8 en curso. La persona A hizo F7.7 el 2026-11-16
-([plan/14](plan/14-fase-8-recuperacion-del-coordinador.md)): diario
-`/var/lib/dpes/coordinator.sqlite`, `max_restarts=-1`, `recover()` y un
-cliente que atraviesa el 503 de un reinicio; el corte es
-`tests/e2e/test_restart.py`, en verde en la CI (ejecución 44005921209). A le queda la comparación arquitectónica (T5); la
-publicación de la imagen (T3), la guía y la demostración son de B.
+Fase 4 cerrada por Sebastian con el corte C4 el 2026-11-20
+([plan/15](plan/15-fase-4-logs.md)): el log de cada intento va a disco
+mientras corre y se sirve por desplazamiento o en vivo (`logs -f` en el
+cliente), y cada trabajo tiene su historial de eventos por HTTP. R5 cumplido.
+
+Fase 7 cerrada por Sebastian con el corte C7 el 2026-11-27
+([plan/16](plan/16-fase-7-cache.md)): clave de acción por contenido, consulta
+de la caché antes de despachar e índice dentro de la tabla de resultados. R9
+cumplido; con él se cumplen los nueve requisitos.
+
+Fase 8 en curso. Hecho: F7.7, el coordinador sobrevive a su reinicio (persona
+A, [plan/14](plan/14-fase-8-recuperacion-del-coordinador.md); corte
+`tests/e2e/test_restart.py`); y de Sebastian, la comparación arquitectónica
+(T5), el informe técnico con el manual de uso y los diagramas regenerados.
+Falta: publicar la imagen (T3; la CI no publica nada), la demostración desde un
+clon limpio (T6) y la versión etiquetada (no hay etiquetas).
+
+**La CI de `main` está en rojo desde el 2026-11-26** (último verde:
+`fcefb9b`). En la última ejecución (46489959949, sobre `6f8dd7f`) fallan dos
+pruebas de `tests/e2e/test_dag.py`: esperan el código 3 al rechazarse un
+trabajo, y el cliente devuelve 1 desde la unificación de los códigos de salida
+(`974f7f5`, D15.7). Al caer ese paso no corren las pruebas desde el
+anfitrión. Corregidas el 2026-12-01 para esperar `EXIT_HTTP_ERROR`: en local
+pasan todos los niveles; falta confirmarlo en la CI.
 
 Uso desde Windows con el clúster levantado:
 `py -m dpes.cli submit examples/hola/job.json`, `py -m dpes.cli wait <id>`,
