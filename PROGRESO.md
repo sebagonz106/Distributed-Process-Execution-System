@@ -47,13 +47,21 @@ extremo de `test_dag` esperaban el código de salida 3 al rechazarse un trabajo,
 y el cliente da 1 desde la unificación de los códigos de salida (`974f7f5`,
 D15.7); al caer ese paso, las pruebas desde el anfitrión no corrían.
 
-De la Fase 8 falta: publicar la imagen (T3), la demostración desde un clon
-limpio (T6), un README con lo básico y la versión etiquetada. Ya están el
+**Verificado también en Linux, fuera de la CI** (Ubuntu 24.04, sobre
+`45dd65d`): las cuatro suites en verde y la demostración manual completa, con
+la compilación repartida entre los dos trabajadores, los artefactos, la caché
+con su clave encadenada y un fallo de cada clase. Con una red lenta, la
+construcción de la imagen fallaba al descargar Ray; ahora `pip` espera más y
+reintenta ([plan/18](plan/18-fase-8-verificacion-y-entrega.md), D18.1).
+
+De la Fase 8 falta, en este orden (D18.2): poner al día el informe técnico, la
+demostración desde un clon limpio (T6) con la publicación de la imagen (T3),
+un README con lo básico y, al final, la versión etiquetada. Ya están el
 coordinador que sobrevive a su reinicio (A, [plan/14](plan/14-fase-8-recuperacion-del-coordinador.md)),
 la comparación arquitectónica y el informe con el manual (B).
 
-Pruebas hoy, en verde en la CI: 400 unitarias (345 en Windows), 55 de
-integración, 37 de extremo a extremo y 9 desde el anfitrión.
+Pruebas hoy, en verde en la CI y en Linux: 400 unitarias (345 en Windows), 55
+de integración, 37 de extremo a extremo y 9 desde el anfitrión.
 
 Los contratos de `dpes/messages.py` quedaron congelados al cerrar la Fase 1
 sin que B los revisara; cambiarlos ahora requiere una decisión escrita

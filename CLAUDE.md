@@ -178,6 +178,10 @@ decisión aprobada requiere una decisión nueva que la sustituya.
   Sebastian (persona B).
 - [plan/17-futuras-extensiones.md](plan/17-futuras-extensiones.md): registro
   de extensiones candidatas tras el corte C7.
+- [plan/18-fase-8-verificacion-y-entrega.md](plan/18-fase-8-verificacion-y-entrega.md):
+  Fase 8, parte B. Verificación completa en Linux fuera de la CI, imagen que se
+  construye con una red lenta (D18.1) y orden de la entrega, con la etiqueta
+  al final (D18.2).
 - Fuera de `plan/`, en inglés:
   [docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md) (informe técnico y
   manual de uso) y [docs/ARCHITECTURE_COMPARISON.md](docs/ARCHITECTURE_COMPARISON.md)
@@ -267,7 +271,7 @@ Falta: publicar la imagen (T3; la CI no publica nada), la demostración desde un
 clon limpio (T6), un README con lo básico (hoy solo tiene el título) y la
 versión etiquetada (no hay etiquetas).
 
-La CI de `main` estuvo en rojo del 2026-11-26 al 2026-12-01: dos pruebas de
+La CI de `main` estuvo en rojo del 2026-11-26 al 2026-11-28: dos pruebas de
 `tests/e2e/test_dag.py` esperaban el código 3 al rechazarse un trabajo, y el
 cliente devuelve 1 desde la unificación de los códigos de salida (`974f7f5`,
 D15.7); al caer ese paso no corrían las pruebas desde el anfitrión. Con las

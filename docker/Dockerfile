@@ -5,6 +5,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends gcc libc6-dev make \
     && rm -rf /var/lib/apt/lists/*
 
+# On a slow link the 79 MB Ray wheel can stall longer than pip's default 15 s
+# read timeout. ARG, not ENV: pip sees them while building, the image keeps
+# none of them (plan/18, D18.1).
+ARG PIP_DEFAULT_TIMEOUT=300
+ARG PIP_RETRIES=10
+
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
