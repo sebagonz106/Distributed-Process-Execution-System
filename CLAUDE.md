@@ -183,7 +183,8 @@ decisión aprobada requiere una decisión nueva que la sustituya.
   construye con una red lenta (D18.1), orden de la entrega con la etiqueta al
   final (D18.2), códigos de salida del cliente sin solapes (D18.3; la tabla
   está en D15.7), demostración desde un clon limpio con `scripts/demo.py`
-  (D18.4) y publicación en GHCR de la imagen que probó la CI (D18.5).
+  (D18.4), publicación en GHCR de la imagen que probó la CI (D18.5) y README
+  en inglés con su versión en español (D18.6).
 - Fuera de `plan/`, en inglés:
   [docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md) (informe técnico y
   manual de uso) y [docs/ARCHITECTURE_COMPARISON.md](docs/ARCHITECTURE_COMPARISON.md)
@@ -273,8 +274,9 @@ Después, parte B ([plan/18](plan/18-fase-8-verificacion-y-entrega.md)):
 verificación completa en Ubuntu, informe al día, códigos de salida sin solapes,
 demostración desde un clon limpio (`scripts/demo.py`, que la CI ejecuta en cada
 push; T6) y publicación de la imagen probada en GHCR desde la CI (T3; el dueño
-del paquete lo hace público una vez). Falta: un README con lo básico (hoy solo
-tiene el título) y la versión etiquetada, al final (D18.2).
+del paquete lo hace público una vez), y el README en inglés con su versión en
+español (`README.es.md`, D18.6). Falta: la versión etiquetada, al final
+(D18.2).
 
 La CI de `main` estuvo en rojo del 2026-11-26 al 2026-11-28: dos pruebas de
 `tests/e2e/test_dag.py` esperaban el código 3 al rechazarse un trabajo, y el

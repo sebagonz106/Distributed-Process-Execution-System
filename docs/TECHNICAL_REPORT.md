@@ -295,7 +295,7 @@ Package `dpes`, contracts in `messages.py`, Docker image, compose (1 head + 2 wo
 Journal in SQLite `/var/lib/dpes/coordinator.sqlite` (D14.1); write journal before effect (D14.2); Ray restarts actor, constructor replays (D14.3); in-flight handling (D14.4); client treats 503 as no answer (D14.5); guarantees L1 holds across restart; idempotency keys survive (D14.6).
 
 ### Phase 8 Part B — Verification & Delivery (In Progress)
-Full verification on a Linux workstation outside CI (Ubuntu 24.04, plan/18 §3): every suite green and a manual demonstration of the distributed build, artifacts, chained cache keys and one injected fault per class. The image now builds on slow links: pip's read timeout and retries are raised as build arguments, which the image does not keep (D18.1). The client's exit codes no longer overlap a job's outcome (D18.3). The clean-clone demonstration is one command, `scripts/demo.py`, which CI runs on every push (T6, D18.4), and CI publishes the image it tested (T3, D18.5). Remaining, in this order (D18.2): README, and the version tag last.
+Full verification on a Linux workstation outside CI (Ubuntu 24.04, plan/18 §3): every suite green and a manual demonstration of the distributed build, artifacts, chained cache keys and one injected fault per class. The image now builds on slow links: pip's read timeout and retries are raised as build arguments, which the image does not keep (D18.1). The client's exit codes no longer overlap a job's outcome (D18.3). The clean-clone demonstration is one command, `scripts/demo.py`, which CI runs on every push (T6, D18.4), and CI publishes the image it tested (T3, D18.5). A README in English, with a Spanish version linked from its first line, presents the project and points to this report (D18.6). Only the version tag remains (D18.2).
 
 ## 3.4 Module Map (15 modules, ~3,600 lines)
 
@@ -727,7 +727,7 @@ python3 -m unittest discover -s tests/host
 | **T6: Clean Clone Demo** | B | `scripts/demo.py`: build and start the cluster, run the example job and every cut; CI runs it on each push (D18.4) | ✅ Done |
 | **T3: Image Publish** | B | The CI job that tested the image pushes it to GHCR: `main` on the main branch, `vX.Y.Z` and `latest` on a version tag (D18.5). The package owner makes it public once | ✅ In CI |
 | **Exit Codes** | A/B | Codes 0–2 only describe a job's outcome; every client failure has its own (D18.3) | ✅ Done |
-| **README** | A/B | Project summary and quick start, in English with a Spanish version linked from the top | ⬜ Next |
+| **README** | A/B | Project summary and quick start: `README.md` in English, `README.es.md` in Spanish, each linked from the other's first line (D18.6) | ✅ Done |
 | **Version Tag** | A/B | `v1.0.0` on the commit that holds the final documentation; it triggers the image publish (D18.2) | ⬜ Last |
 
 ### 5.1.2 Completion Criteria (Cut C8)
@@ -738,7 +738,7 @@ python3 -m unittest discover -s tests/host
 4. **Architectural comparison** delivered with verified sources — ✅ met.
 5. **Diagrams** regenerated and matching implementation — ✅ met.
 6. **CI green** on final tag.
-7. **README & user guide** complete — user guide ✅ (§4); README pending.
+7. **README & user guide** complete — ✅ met (`README.md`, `README.es.md`; user guide in §4).
 
 ## 5.2 Future Extensions (Post-Delivery)
 
@@ -790,7 +790,7 @@ Both extensions follow the project's decision template (`D17.x`), include pseudo
 
 ## 6.3 Recommendations for Continuation
 
-1. **Finish the delivery in the order of D18.2.** The README, then the version tag last, so that the tag and the image published from it hold the final documentation. Make the GHCR package public once it exists.
+1. **Tag the version last, as D18.2 orders.** The tag and the image published from it then hold the final documentation. Make the GHCR package public once it exists.
 2. **Keep CI green on the tag.** It is a completion criterion of C8, and the tag is what the evaluation will check out.
 3. **Keep "no branches, push direct to main" (D04.8).** Review diff locally before push; CI catches regressions.
 4. **Document every decision in `plan/` before coding.** The `context → options → decision → why → consequences` format forces thinking and leaves defense trail.
@@ -839,7 +839,8 @@ Distributed-Process-Execution-System/
 ├── .github/workflows/ci.yml # CI: unit + coverage → cluster: unit as root, integration, demo (e2e, host) → publish
 ├── PROGRESO.md              # Phase board with icons/bars/dates
 ├── CLAUDE.md                # Project mandatory rules
-└── README.md                # Project summary (Phase 8)
+├── README.md                # Project summary, English
+└── README.es.md             # Project summary, Spanish
 ```
 
 ## 7.2 Key Decision References
@@ -866,6 +867,7 @@ Distributed-Process-Execution-System/
 | D18.3 | plan/18 | Exit codes that do not overlap job outcomes |
 | D18.4 | plan/18 | Clean-clone demonstration as a Python script, run by CI |
 | D18.5 | plan/18 | CI publishes the very image it tested |
+| D18.6 | plan/18 | README in English, with its Spanish version linked |
 
 ## 7.3 Glossary
 

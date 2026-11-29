@@ -3,8 +3,8 @@
 - **Fecha:** 2026-11-28
 - **Estado:** en curso. Están hechos la verificación completa en Linux (§3),
   el informe al día (§5), los códigos de salida (D18.3), la demostración desde
-  un clon limpio (D18.4) y la publicación de la imagen en la CI (D18.5);
-  quedan el README y la versión etiquetada
+  un clon limpio (D18.4), la publicación de la imagen en la CI (D18.5) y el
+  README (D18.6); queda la versión etiquetada
 - **Quién:** personas A y B (D04.7)
 - **Paso:** Fase 8 de [03-fases-y-dependencias.md](03-fases-y-dependencias.md),
   en la parte que no cubre [14](14-fase-8-recuperacion-del-coordinador.md):
@@ -23,7 +23,7 @@
 | Códigos de salida del cliente sin solapes | D18.3 |
 | T6: demostración desde un clon limpio | D18.4 |
 | T3: publicación de la imagen | D18.5 |
-| README con lo básico | Pendiente |
+| README con lo básico | D18.6 |
 | Versión etiquetada | Pendiente, la última (D18.2) |
 
 ## 2. Decisiones
@@ -200,6 +200,35 @@
 - **Consecuencias:** el primer push en verde a `main` tras este cambio publica
   `main`; la etiqueta `v1.0.0` (D18.2) publica `v1.0.0` y `latest`.
 
+### D18.6 — README en inglés, con su versión en español enlazada
+
+- **Contexto:** el README solo tenía el título, y es la portada del repositorio
+  en GitHub: lo primero que ve quien lo evalúa o lo clona. D0.2 pone la
+  documentación en español y el código en inglés; el README ya estaba en
+  inglés, igual que el informe y la comparación arquitectónica. Se pidió la
+  versión base en inglés, con la opción de leerla en español desde el
+  principio de la página.
+- **Opciones:**
+  - (a) solo en inglés;
+  - (b) un único fichero con las dos lenguas;
+  - (c) `README.md` en inglés y `README.es.md` en español, cada uno con un
+    enlace al otro en su primera línea;
+  - (d) solo en español.
+- **Decisión:** (c). Las dos versiones tienen las mismas secciones: resumen y
+  encuadre del curso, motivación, R1–R9 con su mecanismo y su corte, modelo de
+  fallos y garantías, arquitectura, primeros pasos, pruebas, mapa de la
+  documentación, límites conocidos, autores y licencia.
+- **Porqué:** GitHub muestra `README.md` como portada, y un enlace relativo en
+  la primera línea funciona en su previsualización sin depender de nada
+  externo. (b) duplica la portada y mezcla los idiomas en cada sección. (a)
+  deja fuera a quien lee en el idioma del curso y de `plan/`. (d) se aparta del
+  resto de la documentación de entrega, que está en inglés.
+- **Alcance:** el README resume y remite al informe para el detalle; no repite
+  el manual. Así, un cambio del sistema se documenta en el informe y, como
+  mucho, cambia una cifra del README.
+- **Consecuencias:** las dos versiones se mantienen a la par: un cambio en una
+  va también a la otra, con las mismas secciones y los mismos enlaces.
+
 ## 3. Verificación en Linux
 
 Hasta ahora, lo que necesita Ray solo se había probado en la CI y en Docker
@@ -321,3 +350,14 @@ a unos 10 s.
 En una máquina que ya ejecutó el ejemplo, también el primer envío sale de la
 caché: el volumen `dpes-data` guarda los resultados entre ejecuciones. La
 comprobación del guion solo exige que el reenvío no ejecute nada.
+
+## 8. Pruebas de D18.6
+
+| Qué | Cómo | Resultado |
+|-----|------|-----------|
+| Las dos versiones van a la par | Secciones y enlaces de cada una | 11 secciones y 24 enlaces en cada versión |
+| Los enlaces llevan a algo | Cada enlace relativo, contra el árbol del repositorio | Todos existen |
+| El índice funciona | Cada entrada, contra el ancla que GitHub genera para su encabezado, acentos incluidos | Ninguna rota, tampoco las que apuntan al manual |
+| El ejemplo es un trabajo válido | El bloque JSON, leído con `json.loads` | Válido |
+| El paso a paso funciona | `submit`, `wait`, `artifacts` y `logs` tal como están escritos, contra el clúster | Todos salen con 0; el log de `test` imprime `hola, mundo` |
+| Lo que solo se ve en GitHub | El diagrama Mermaid y la insignia de la CI | Al subir el cambio |

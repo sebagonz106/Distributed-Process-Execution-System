@@ -64,8 +64,11 @@ CI la ejecuta en cada push (T6, D18.4). La CI publica en GHCR la misma imagen
 que probó: `main` con cada push en verde y `vX.Y.Z` con cada etiqueta (T3,
 D18.5); el dueño del paquete lo hace público una vez.
 
-De la Fase 8 falta, en este orden (D18.2): un README con lo básico y, al
-final, la versión etiquetada. Ya están el
+El README presenta el proyecto en inglés, con su versión en español enlazada
+desde la primera línea, y remite al informe para el detalle (D18.6).
+
+De la Fase 8 solo falta la versión etiquetada, que va al final (D18.2). Ya
+están el
 coordinador que sobrevive a su reinicio (A, [plan/14](plan/14-fase-8-recuperacion-del-coordinador.md)),
 la comparación arquitectónica y el informe con el manual (B).
 
