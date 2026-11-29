@@ -15,6 +15,7 @@ import unittest
 from gateway_client import (URL, cli, events, log_size, submit, wait,
                             wait_for_gateway)
 
+from dpes.cli import EXIT_NO_ANSWER, EXIT_NOT_FOUND, EXIT_REFUSED
 from dpes.executor import MAX_CAPTURE_BYTES
 
 CLI = [sys.executable, "-m", "dpes.cli"]
@@ -153,22 +154,22 @@ class LogsTest(unittest.TestCase):
             with self.subTest(args=args):
                 code, _, err = cli(*args)
 
-                self.assertEqual(2, code, err)
+                self.assertEqual(EXIT_NOT_FOUND, code, err)
                 self.assertIn("404", err)
 
-    def test_a_refused_request_is_one(self):
+    def test_a_refused_request_is_four(self):
         view = self.run_job({"t": {"command": ["true"]}})
 
         code, _, err = cli("logs", view["job_id"], "t", "-o", "-1")
 
-        self.assertEqual(1, code, err)
+        self.assertEqual(EXIT_REFUSED, code, err)
         self.assertIn("HTTP 400", err)
 
     def test_a_gateway_that_is_not_there_is_three(self):
         # Nothing listens on that port: no answer at all, so no HTTP code.
         code, _, err = cli("logs", "any", "t", url="http://127.0.0.1:9")
 
-        self.assertEqual(3, code, err)
+        self.assertEqual(EXIT_NO_ANSWER, code, err)
         self.assertIn("cannot reach", err)
 
     def test_the_log_outlives_the_executor_that_wrote_it(self):

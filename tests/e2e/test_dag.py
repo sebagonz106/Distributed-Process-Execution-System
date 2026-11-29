@@ -8,7 +8,7 @@ Run inside the control node:
 
 import unittest
 
-from dpes.cli import EXIT_HTTP_ERROR
+from dpes.cli import EXIT_REFUSED
 from gateway_client import run_job, submit, wait, wait_for_gateway
 
 # Prints "<worker> <start>", works for two seconds, then prints "<end>".
@@ -57,7 +57,7 @@ class DagTest(unittest.TestCase):
             "b": {"command": ["true"], "needs": ["a"]},
         })
 
-        self.assertEqual(EXIT_HTTP_ERROR, code)  # refused with a 400 (D15.7)
+        self.assertEqual(EXIT_REFUSED, code)  # refused with a 400 (D15.7)
         self.assertIn("dependency cycle a -> b -> a", err)
 
     def test_a_failure_skips_what_depends_on_it_and_the_rest_finishes(self):
@@ -81,7 +81,7 @@ class DagTest(unittest.TestCase):
             "t": {"command": ["true"], "resources": {"gpu": 1}},
         })
 
-        self.assertEqual(EXIT_HTTP_ERROR, code)  # refused with a 400 (D15.7)
+        self.assertEqual(EXIT_REFUSED, code)  # refused with a 400 (D15.7)
         self.assertIn("gpu", err)
 
     def test_two_jobs_submitted_together_both_finish(self):

@@ -55,7 +55,9 @@ construcción de la imagen fallaba al descargar Ray; ahora `pip` espera más y
 reintenta ([plan/18](plan/18-fase-8-verificacion-y-entrega.md), D18.1).
 
 El informe técnico y su manual están al día con el código
-([plan/18](plan/18-fase-8-verificacion-y-entrega.md) §5).
+([plan/18](plan/18-fase-8-verificacion-y-entrega.md) §5). Los códigos de
+salida del cliente ya no se solapan: 0, 1 y 2 son solo el resultado de un
+trabajo, y cada fallo del cliente tiene el suyo (D18.3, D15.7).
 
 De la Fase 8 falta, en este orden (D18.2): la demostración desde un clon
 limpio (T6) con la publicación de la imagen (T3), un README con lo básico y,
@@ -63,8 +65,8 @@ al final, la versión etiquetada. Ya están el
 coordinador que sobrevive a su reinicio (A, [plan/14](plan/14-fase-8-recuperacion-del-coordinador.md)),
 la comparación arquitectónica y el informe con el manual (B).
 
-Pruebas hoy, en verde en la CI y en Linux: 400 unitarias (345 en Windows), 55
-de integración, 37 de extremo a extremo y 9 desde el anfitrión.
+Pruebas hoy, en verde en Linux: 409 unitarias (354 en Windows), 55 de
+integración, 37 de extremo a extremo y 9 desde el anfitrión.
 
 Los contratos de `dpes/messages.py` quedaron congelados al cerrar la Fase 1
 sin que B los revisara; cambiarlos ahora requiere una decisión escrita

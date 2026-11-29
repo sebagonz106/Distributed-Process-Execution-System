@@ -19,6 +19,7 @@
 | Verificación completa en una máquina Linux, fuera de la CI | Hecha (§3) |
 | La imagen se construye también con una red lenta | D18.1 |
 | Informe técnico al día con lo construido | Hecho (§5) |
+| Códigos de salida del cliente sin solapes | D18.3 |
 | T6: demostración desde un clon limpio | Pendiente |
 | T3: publicación de la imagen | Pendiente |
 | README con lo básico | Pendiente |
@@ -70,6 +71,55 @@
   publicada, así que tiene que apuntar a un commit que ya contenga la
   documentación definitiva. El README remite a la demostración y a la imagen,
   así que va después de ellas.
+
+### D18.3 — Los códigos de salida del cliente no se solapan
+
+- **Contexto:** `wait` sale con 0, 1 o 2 según el trabajo termine
+  `SUCCEEDED`, `FAILED` o `ERROR` (D07.10). D15.7 daba a todos los comandos 1
+  para un error HTTP, 2 para un `404` y 3 para la falta de respuesta: los
+  mismos números con otro sentido. Al repasar el manual contra el código
+  aparecieron los solapes:
+
+  | Caso | Código | Lo que entiende un script |
+  |------|:------:|---------------------------|
+  | `wait` de un trabajo que no existe (`404`) | 2 | Falló la infraestructura |
+  | Error de uso (`argparse`) | 2 | Falló la infraestructura |
+  | Coordinador sin responder tras los 60 s de `wait` (`503`) | 1 | Falló la tarea |
+  | Fichero del trabajo con JSON inválido | 1, con una traza sin capturar | Falló la tarea |
+  | `artifacts` de una tarea que el trabajo no tiene | 1, con una traza sin capturar | Falló la tarea |
+  | Fichero del trabajo que no existe | 3 | No hay pasarela |
+  | Artefacto que no coincide con su digest | 3 | No hay pasarela |
+
+  Un script de CI que decide por el código confunde justo lo que R6 distingue:
+  un coordinador caído sale como «falló tu tarea», y un identificador mal
+  copiado como «falló la infraestructura», que invita a reenviar sin fin.
+- **Opciones:**
+  - (a) cambiar solo `wait`: 0, 1 o 2 si vio un estado final, y 3 para
+    cualquier otra cosa, como `grep`;
+  - (b) separar los fallos de petición de los resultados de un trabajo en
+    todos los comandos, con un código por lo que debe hacer quien llama;
+  - (c) dejarlo así y documentarlo: el estado impreso, o su ausencia,
+    distingue los casos.
+- **Decisión:** (b). D15.7 queda reescrita con la tabla completa.
+- **Porqué:** (a) arregla `wait`, pero los demás comandos siguen juntando
+  rechazos y faltas de respuesta, y los errores locales seguirían saliendo
+  como 3 o con una traza. (c) obliga a cada script a leer la salida y deja sin
+  cerrar la mezcla que R6 prohíbe. Con (b), 0, 1 y 2 son solo resultados de un
+  trabajo, y cada fallo dice a quién le toca actuar: 3, esperar y reintentar;
+  4, corregir la petición; 5, revisar el identificador; 6, arreglar los
+  ficheros locales; 7, desconfiar de la respuesta, porque no pasó su
+  verificación (S3). Un `5xx` cuenta como falta de respuesta: dice que el
+  sistema no pudo contestar, no que la petición sea mala, y para quien llama
+  es tan ambiguo como el silencio (D14.5). 64 y 130 son las convenciones de
+  Unix para el uso incorrecto (`EX_USAGE`, `sysexits.h`) y la interrupción
+  (128 + SIGINT); `argparse` sale con 2 por defecto, que en `wait` es `ERROR`.
+- **Por qué ahora:** no hay versión etiquetada, así que el cambio no rompe el
+  script de nadie. Después de `v1.0.0` sería incompatible.
+- **Consecuencias:** cambian `_failure_code` y `main` en `dpes/cli.py`. Un
+  fichero de trabajo ilegible y una interrupción dejan de salir con una traza.
+  Las pruebas que fijaban 1 y 2 para los fallos de petición esperan ahora 3, 4
+  y 5. El informe pierde el límite conocido de los códigos compartidos. El
+  orden de D18.2 no cambia: este arreglo va antes de T6.
 
 ## 3. Verificación en Linux
 
@@ -146,7 +196,7 @@ coincidía:
 | 16 módulos y unas 2 100 líneas; `logstore.py` como log operativo | 15 módulos y unas 3 600 líneas; `logstore.py` guarda los logs de las tareas, y el operativo es `log.py` |
 | `--url` detrás del comando | Es una opción global y va delante; detrás, el cliente la rechaza |
 | `inputs` como mapa en el fichero del trabajo | Una lista de rutas en el fichero; `submit` sube cada una y envía el mapa ruta → digest |
-| Código 3 también para un `503` | `submit` y `wait` reintentan ante un `503` y, si sigue, salen con 1; el 3 es no llegar a la pasarela |
+| Código 3 también para un `503` | `submit` y `wait` reintentan ante un `503` (D14.5); el código con que salen si sigue lo fija D18.3 |
 | T5 y los diagramas, pendientes; problemas comunes de antes de las Fases 4, 5 y 8 | Hechos; la tabla de problemas recoge los del sistema actual |
 
 Se añadió al manual lo que faltaba:
@@ -165,3 +215,15 @@ Se añadió al manual lo que faltaba:
 
 Cada valor nuevo del manual sale del código: plazos, topes, límites de tamaño,
 nombres de campos y de eventos, y códigos de salida.
+
+## 6. Pruebas de D18.3
+
+| Nivel | Fichero | Qué comprueba |
+|-------|---------|---------------|
+| Unitarias | `tests/unit/test_cli.py` (`ExitCodesTest`) | Un código por caso y comando. `wait` de un trabajo inexistente es 5, no `ERROR`; un `503` que no cesa es 3, no `FAILED`. Fichero del trabajo ausente o con JSON inválido, y carpeta de destino donde no se puede escribir: 6, sin petición y sin traza. Una lista JSON como trabajo llega a la pasarela y es 4. Una tarea que el trabajo no tiene es 5. Argumentos que faltan: 64; `--help` sigue en 0. Ctrl+C en `wait`: 130; en `logs -f`: 0 |
+| Unitarias | `tests/unit/test_cli.py` (`LogsTest`), `tests/unit/test_gateway.py` | Los mismos códigos a través de la pasarela real: rechazo 4, coordinador que falla 3, inexistente 5, uso de `-n` con `-f` 64, entrada ausente 6, artefacto alterado o con ruta fuera de la carpeta 7 |
+| Extremo a extremo | `tests/e2e/test_logs.py`, `tests/e2e/test_dag.py` | Contra el clúster: petición rechazada 4, trabajo o tarea inexistente 5, pasarela ausente 3; un ciclo y un recurso que ningún nodo tiene se rechazan con 4 |
+
+La prueba que espera a un coordinador mudo ya no consume los 60 s de margen
+de `wait`: lo fija a 0, como la del `503`. La suite unitaria pasa de unos 70 s
+a unos 10 s.

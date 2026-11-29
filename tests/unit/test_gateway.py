@@ -603,7 +603,7 @@ class IdempotencyKeyTest(ServerTestCase):
                 with contextlib.redirect_stderr(io.StringIO()):
                     code = cli.main(["--url", self.url, "submit", job_file])
 
-        self.assertEqual(cli.EXIT_REQUEST_FAILED, code)
+        self.assertEqual(cli.EXIT_NO_ANSWER, code)
 
 
 class GatewayLogTest(ServerTestCase):
@@ -687,7 +687,7 @@ class CliTest(ServerTestCase):
     def test_a_rejected_job_prints_the_errors(self):
         code, _, err = self.run_cli("submit", self.write_job({"tasks": {}}))
 
-        self.assertEqual(cli.EXIT_HTTP_ERROR, code)
+        self.assertEqual(cli.EXIT_REFUSED, code)
         self.assertIn("at least one task", err)
 
     def test_status_prints_the_job_as_json(self):
@@ -739,12 +739,12 @@ class CliTest(ServerTestCase):
         self.assertEqual((0, "SUCCEEDED"), (code, json.loads(out)["state"]))
 
     def test_wait_gives_up_on_a_coordinator_that_stays_silent(self):
-        silent = cli.NoAnswer("HTTP 503: coordinator unavailable")
+        silent = cli.NoAnswer("HTTP 503: coordinator unavailable", 503)
         with mock.patch.object(cli, "_request", side_effect=silent):
             with mock.patch.object(cli, "UNANSWERED_GRACE_S", 0):
                 code, _, err = self.run_cli("wait", "job-1")
 
-        self.assertEqual(cli.EXIT_REQUEST_FAILED, code)
+        self.assertEqual(cli.EXIT_NO_ANSWER, code)
         self.assertIn("503", err)
 
     def test_status_reports_an_unavailable_coordinator_at_once(self):
@@ -752,7 +752,7 @@ class CliTest(ServerTestCase):
 
         code, _, err = self.run_cli("status", "job-1")
 
-        self.assertEqual(cli.EXIT_HTTP_ERROR, code)
+        self.assertEqual(cli.EXIT_NO_ANSWER, code)
         self.assertIn("503", err)
 
     def test_an_unknown_job_is_a_failed_request(self):
@@ -774,13 +774,13 @@ class CliTest(ServerTestCase):
         self.assertEqual({"a.txt": digest(b"hola")},
                          self.coordinator.submitted[0].tasks["t"].inputs)
 
-    def test_a_listed_input_that_does_not_exist_is_a_failed_request(self):
+    def test_a_listed_input_that_does_not_exist_is_a_local_error(self):
         path = self.write_job({"tasks": {"t": {"command": ["true"],
                                                  "inputs": ["absent.c"]}}})
 
         code, _, err = self.run_cli("submit", path)
 
-        self.assertEqual(cli.EXIT_REQUEST_FAILED, code)
+        self.assertEqual(cli.EXIT_LOCAL, code)
         self.assertIn("absent.c", err)
 
     def finished(self, outputs):
@@ -811,7 +811,7 @@ class CliTest(ServerTestCase):
 
         code, _, err = self.run_cli("artifacts", "job-1", "t", target.name)
 
-        self.assertEqual(cli.EXIT_REQUEST_FAILED, code)
+        self.assertEqual(cli.EXIT_INVALID_ANSWER, code)
         self.assertEqual([], os.listdir(target.name))
 
     def test_an_artifact_path_leaving_the_folder_is_refused(self):
@@ -824,14 +824,14 @@ class CliTest(ServerTestCase):
 
         code, _, _ = self.run_cli("artifacts", "job-1", "t", target.name)
 
-        self.assertEqual(cli.EXIT_REQUEST_FAILED, code)
+        self.assertEqual(cli.EXIT_INVALID_ANSWER, code)
 
-    def test_an_unreachable_gateway_is_a_failed_request(self):
+    def test_an_unreachable_gateway_is_no_answer(self):
         self.url = "http://127.0.0.1:9"  # nothing listens there
 
         code, _, err = self.run_cli("status", "job-1")
 
-        self.assertEqual(cli.EXIT_REQUEST_FAILED, code)
+        self.assertEqual(cli.EXIT_NO_ANSWER, code)
         self.assertIn("gateway", err)
 
 

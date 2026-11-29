@@ -16,6 +16,7 @@ from unittest import mock
 
 from dpes import cli
 from dpes.cli import RequestFailed, NoAnswer, GatewayUnreachable
+from dpes.hashing import digest
 from dpes.gateway import make_server
 
 JOB = "job-1"
@@ -182,11 +183,11 @@ class LogsTest(unittest.TestCase):
         self.assertEqual(cli.EXIT_NOT_FOUND, code)
         self.assertIn("has not run", err)
 
-    def test_any_other_refusal_of_the_gateway_is_one(self):
+    def test_any_other_refusal_of_the_gateway_is_four(self):
         # A negative offset is the gateway's 400, not a local guess (D15.15).
         code, _, err = self.run_cli(JOB, TASK, "-o", "-1")
 
-        self.assertEqual(cli.EXIT_HTTP_ERROR, code)
+        self.assertEqual(cli.EXIT_REFUSED, code)
         self.assertIn("HTTP 400", err)
 
     def test_a_gateway_that_cannot_answer_at_all_is_three(self):
@@ -194,15 +195,15 @@ class LogsTest(unittest.TestCase):
 
         code, _, err = self.run_cli(JOB, TASK)
 
-        self.assertEqual(cli.EXIT_REQUEST_FAILED, code)
+        self.assertEqual(cli.EXIT_NO_ANSWER, code)
         self.assertIn("cannot reach", err)
 
-    def test_a_coordinator_that_breaks_is_one(self):
+    def test_a_coordinator_that_breaks_is_three(self):
         self.coordinator.broken = True
 
         code, _, err = self.run_cli(JOB, TASK)
 
-        self.assertEqual(cli.EXIT_HTTP_ERROR, code)
+        self.assertEqual(cli.EXIT_NO_ANSWER, code)
         self.assertIn("HTTP 503", err)
 
     def test_lines_and_follow_together_are_a_usage_error(self):
@@ -211,7 +212,7 @@ class LogsTest(unittest.TestCase):
                 cli.main(["--url", self.url, "logs", JOB, TASK,
                           "-f", "-n", "3"])
 
-        self.assertEqual(2, caught.exception.code)
+        self.assertEqual(cli.EXIT_USAGE, caught.exception.code)
         self.assertEqual([], self.coordinator.follows)
 
     def test_a_negative_line_count_is_a_usage_error(self):
@@ -219,12 +220,12 @@ class LogsTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as caught:
                 cli.main(["--url", self.url, "logs", JOB, TASK, "-n", "-1"])
 
-        self.assertEqual(2, caught.exception.code)
+        self.assertEqual(cli.EXIT_USAGE, caught.exception.code)
         self.assertEqual([], self.coordinator.reads)
 
 
 class ExitCodesTest(unittest.TestCase):
-    """D15.7 / E3: every command maps failures to 1=HTTP, 2=404, 3=unreachable."""
+    """D15.7: 0-2 are a job's outcome, every other failure has its own code."""
 
     def setUp(self):
         self.base = "http://test"
@@ -243,89 +244,156 @@ class ExitCodesTest(unittest.TestCase):
     def _mock_call(self, ret):
         cli._call = lambda *a, **kw: ret
 
-    # --- HTTP 404 -> exit 2 ---
-    def test_status_404_exit2(self):
-        self._mock_open(RequestFailed("not found", status=404))
-        code = cli.main(["--url", self.base, "status", "nope"])
-        self.assertEqual(code, 2)
+    def run_main(self, *args):
+        """(exit code, stderr) of the client, its stderr kept out of the run."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = cli.main(["--url", self.base, *args])
+        return code, err.getvalue()
 
-    def test_artifacts_404_exit2(self):
-        view = {"tasks": {"t": {"outputs": {"out.txt": "sha256:abc"}}}}
-        self._mock_call(view)
-        self._mock_open(RequestFailed("not found", status=404))
-        code = cli.main(["--url", self.base, "artifacts", "job1", "t", "/tmp"])
-        self.assertEqual(code, 2)
+    def job_file(self, content):
+        """A job file holding `content`, removed after the test."""
+        with tempfile.NamedTemporaryFile(
+                "w", suffix=".json", delete=False) as handle:
+            handle.write(content)
+        self.addCleanup(os.unlink, handle.name)
+        return handle.name
 
-    def test_cache_stats_404_exit2(self):
-        self._mock_open(RequestFailed("not found", status=404))
-        code = cli.main(["--url", self.base, "cache-stats", "nope"])
-        self.assertEqual(code, 2)
+    def outputs_view(self, outputs):
+        return {"tasks": {"t": {"outputs": outputs}}}
 
-    # --- HTTP 500/400 -> exit 1 ---
-    def test_status_500_exit1(self):
+    # --- 404 -> 5, never a job's outcome ---
+    def test_status_404_exit5(self):
+        self._mock_open(RequestFailed("not found", status=404))
+        self.assertEqual(cli.EXIT_NOT_FOUND, self.run_main("status", "x")[0])
+
+    def test_wait_404_is_not_an_infrastructure_error(self):
+        self._mock_open(RequestFailed("not found", status=404))
+        code, _ = self.run_main("wait", "no-such-job")
+        self.assertEqual(cli.EXIT_NOT_FOUND, code)
+        self.assertNotEqual(cli.EXIT_BY_STATE["ERROR"], code)
+
+    def test_artifacts_404_exit5(self):
+        self._mock_call(self.outputs_view({"out.txt": "sha256:abc"}))
+        self._mock_open(RequestFailed("not found", status=404))
+        code, _ = self.run_main("artifacts", "job1", "t", "/tmp")
+        self.assertEqual(cli.EXIT_NOT_FOUND, code)
+
+    def test_artifacts_of_a_task_the_job_does_not_have_exit5(self):
+        self._mock_call(self.outputs_view({}))
+        code, err = self.run_main("artifacts", "job1", "no-such-task", "/tmp")
+        self.assertEqual(cli.EXIT_NOT_FOUND, code)
+        self.assertIn("no-such-task", err)
+
+    def test_cache_stats_404_exit5(self):
+        self._mock_open(RequestFailed("not found", status=404))
+        code, _ = self.run_main("cache-stats", "nope")
+        self.assertEqual(cli.EXIT_NOT_FOUND, code)
+
+    def test_logs_404_exit5(self):
+        self._mock_open(RequestFailed("not found", status=404))
+        self.assertEqual(cli.EXIT_NOT_FOUND, self.run_main("logs", "j", "t")[0])
+
+    # --- any other 4xx -> 4 ---
+    def test_submit_400_exit4(self):
+        path = self.job_file(json.dumps({"tasks": {"t": {"command": ["echo"]}}}))
+        self._mock_open(RequestFailed("bad request", status=400))
+        self.assertEqual(cli.EXIT_REFUSED, self.run_main("submit", path)[0])
+
+    def test_a_job_file_that_is_not_a_map_is_the_gateways_to_refuse(self):
+        # Valid JSON but no job: the gateway judges it, the client does not
+        # break on it.
+        path = self.job_file("[]")
+        self._mock_open(RequestFailed("bad request", status=400))
+        self.assertEqual(cli.EXIT_REFUSED, self.run_main("submit", path)[0])
+
+    # --- no answer, a timeout or a 5xx -> 3 ---
+    def test_status_500_exit3(self):
         self._mock_open(RequestFailed("server error", status=500))
-        code = cli.main(["--url", self.base, "status", "job1"])
-        self.assertEqual(code, 1)
+        self.assertEqual(cli.EXIT_NO_ANSWER, self.run_main("status", "j")[0])
 
-    def test_submit_400_exit1(self):
-        # Create a temp file to avoid FileNotFoundError before HTTP request
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
-            json.dump({"tasks": {"t": {"command": ["echo"]}}}, f)
-            temp_path = f.name
-        try:
-            self._mock_open(RequestFailed("bad request", status=400))
-            code = cli.main(["--url", self.base, "submit", temp_path])
-            self.assertEqual(code, 1)
-        finally:
-            os.unlink(temp_path)
+    def test_wait_on_a_silent_coordinator_is_not_a_task_failure(self):
+        self._mock_open(NoAnswer("HTTP 503: coordinator unavailable", 503))
+        with mock.patch.object(cli, "UNANSWERED_GRACE_S", 0):
+            code, _ = self.run_main("wait", "job1")
+        self.assertEqual(cli.EXIT_NO_ANSWER, code)
+        self.assertNotEqual(cli.EXIT_BY_STATE["FAILED"], code)
 
-    # --- Unreachable / connection error -> exit 3 ---
+    def test_logs_500_exit3(self):
+        self._mock_open(RequestFailed("server error", status=500))
+        self.assertEqual(cli.EXIT_NO_ANSWER, self.run_main("logs", "j", "t")[0])
+
     def test_status_unreachable_exit3(self):
         self._mock_open(GatewayUnreachable("connection refused"))
-        code = cli.main(["--url", self.base, "status", "job1"])
-        self.assertEqual(code, 3)
+        self.assertEqual(cli.EXIT_NO_ANSWER, self.run_main("status", "j")[0])
 
     def test_wait_unreachable_exit3(self):
         self._mock_open(NoAnswer("coordinator silent"))
-        code = cli.main(["--url", self.base, "wait", "job1"])
-        self.assertEqual(code, 3)
+        with mock.patch.object(cli, "UNANSWERED_GRACE_S", 0):
+            code, _ = self.run_main("wait", "job1")
+        self.assertEqual(cli.EXIT_NO_ANSWER, code)
 
     def test_submit_unreachable_exit3(self):
+        path = self.job_file(json.dumps({"tasks": {"t": {"command": ["echo"]}}}))
         self._mock_open(GatewayUnreachable("dns failed"))
-        code = cli.main(["--url", self.base, "submit", "nonexistent.json"])
-        self.assertEqual(code, 3)
+        with mock.patch.object(cli.time, "sleep"):
+            self.assertEqual(cli.EXIT_NO_ANSWER, self.run_main("submit", path)[0])
 
     def test_artifacts_unreachable_exit3(self):
-        view = {"tasks": {"t": {"outputs": {"out.txt": "sha256:abc"}}}}
-        self._mock_call(view)
+        self._mock_call(self.outputs_view({"out.txt": "sha256:abc"}))
         self._mock_open(GatewayUnreachable("timeout"))
-        code = cli.main(["--url", self.base, "artifacts", "job1", "t", "/tmp"])
-        self.assertEqual(code, 3)
+        code, _ = self.run_main("artifacts", "job1", "t", "/tmp")
+        self.assertEqual(cli.EXIT_NO_ANSWER, code)
 
-    # --- logs unchanged (regression guard) ---
-    def test_logs_404_exit2(self):
-        self._mock_open(RequestFailed("not found", status=404))
-        code = cli.main(["--url", self.base, "logs", "job1", "t"])
-        self.assertEqual(code, 2)
+    # --- the local machine -> 6, before any request ---
+    def test_a_missing_job_file_is_a_local_error(self):
+        self._mock_open(AssertionError("no request is due"))
+        code, err = self.run_main("submit", "/no/such/dir/job.json")
+        self.assertEqual(cli.EXIT_LOCAL, code)
+        self.assertIn("job.json", err)
 
-    def test_logs_500_exit1(self):
-        self._mock_open(RequestFailed("server error", status=500))
-        code = cli.main(["--url", self.base, "logs", "job1", "t"])
-        self.assertEqual(code, 1)
+    def test_a_job_file_that_is_not_json_is_a_local_error(self):
+        self._mock_open(AssertionError("no request is due"))
+        code, err = self.run_main("submit", self.job_file("{not json"))
+        self.assertEqual(cli.EXIT_LOCAL, code)
+        self.assertTrue(err.startswith("dpes: "), err)  # a line, no traceback
 
-    def test_logs_unreachable_exit3(self):
-        self._mock_open(GatewayUnreachable("down"))
-        code = cli.main(["--url", self.base, "logs", "job1", "t"])
-        self.assertEqual(code, 3)
+    def test_a_folder_that_cannot_be_written_is_a_local_error(self):
+        # A file where the folder should be fails for root too.
+        data = b"bin"
+        self._mock_call(self.outputs_view({"app": digest(data)}))
+        blocker = self.job_file("")
+        with mock.patch.object(cli, "_request", return_value=data):
+            code, _ = self.run_main("artifacts", "job1", "t", blocker)
+        self.assertEqual(cli.EXIT_LOCAL, code)
+
+    # --- the invocation -> 64, a Unix convention argparse does not follow ---
+    def test_a_missing_argument_is_a_usage_error(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as caught:
+                cli.main(["wait"])
+        self.assertEqual(cli.EXIT_USAGE, caught.exception.code)
+
+    def test_help_is_not_a_usage_error(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as caught:
+                cli.main(["--help"])
+        self.assertEqual(0, caught.exception.code)
+
+    # --- Ctrl+C -> 130, except when it ends a follow ---
+    def test_an_interrupted_wait_exits_130(self):
+        def _interrupt(*a, **kw):
+            raise KeyboardInterrupt()
+        cli._call = _interrupt
+        self.assertEqual(cli.EXIT_INTERRUPTED, self.run_main("wait", "j")[0])
 
     def test_logs_follow_keyboardinterrupt_exit0(self):
-        """follow=True with Ctrl+C returns 0 (D15.7)."""
+        """Ctrl+C is how a follow ends, not an error (D15.7)."""
         def _raiser(*a, **kw):
             raise KeyboardInterrupt()
         cli._open = _raiser
         code = cli._logs("http://x", "j", "t", follow=True, offset=0, lines=None)
         self.assertEqual(code, 0)
-
 
 if __name__ == "__main__":
     unittest.main()

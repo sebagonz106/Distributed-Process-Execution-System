@@ -244,7 +244,7 @@ Coordinator state = function of calls to its state machine. Journal in `/var/lib
 | Requirements Met | **9 of 9** (R1–R9 all fulfilled) |
 | Requirements Pending | **None** — R5 closed at C4, R9 closed at C7 |
 | Python Code | 15 modules, ~3,600 lines |
-| Total Tests | **501** (400 unit, 55 integration, 37 end-to-end, 9 host) |
+| Total Tests | **510** (409 unit, 55 integration, 37 end-to-end, 9 host) |
 | CI Status | Green on GitHub (run 46711724701, `17db1da`) |
 | Verified Outside CI | Ubuntu 24.04 workstation: every suite plus a manual demonstration ([plan/18](../plan/18-fase-8-verificacion-y-entrega.md)) |
 | Schedule Advance | 7 phases planned Nov 16–28 → closed Nov 15–27 |
@@ -332,7 +332,7 @@ Six pure modules test on Windows without cluster. HTTP API: `POST /jobs` (option
 
 | Level | Tests | Scope | Execution |
 |-------|-------|-------|-----------|
-| **Unit** | 400 on Linux (345 on Windows, where sandbox and executor tests are skipped; 2 more need root) | spec, dag, failures, scheduler, hashing, messages, store, cas, gateway, cli, log, logstore, sandbox, executor | `python3 -m unittest discover -s tests/unit`; as root inside the container in CI |
+| **Unit** | 409 on Linux (354 on Windows, where sandbox and executor tests are skipped; 2 more need root) | spec, dag, failures, scheduler, hashing, messages, store, cas, gateway, cli, log, logstore, sandbox, executor | `python3 -m unittest discover -s tests/unit`; as root inside the container in CI |
 | **Integration** | 55 | Coordinator + test executor + stores on local Ray: cache, recovery, deadlines, log store | `docker compose exec -T head python -m unittest discover -s tests/integration` |
 | **End-to-End (Cuts)** | 37 | C0–C7 and the coordinator restart (C8, part F7.7) via the real gateway | `docker compose exec -T head python -m unittest discover -s tests/e2e` |
 | **Host (Real Docker)** | 9 | Real worker kill, log trace of a job | `python3 -m unittest discover -s tests/host` |
@@ -468,17 +468,24 @@ python3 -m dpes.cli cache-stats <job_id>
 
 ### Exit Codes (D15.7)
 
-| Code | Meaning | Applies To |
-|------|---------|------------|
-| `0` | Success | All commands |
-| `1` | HTTP error 4xx/5xx (except 404) — gateway/server error | All commands |
-| `2` | HTTP 404 — job, task, attempt, or blob not found | All commands |
-| `3` | No answer at all: connection refused, gateway unreachable, timeout | All commands |
+| Code | Meaning | Applies To | What the Caller Does |
+|------|---------|------------|----------------------|
+| `0` | Success. For `wait`: the job ended `SUCCEEDED` | All commands | Nothing |
+| `1` | The job ended `FAILED`: a task failed | `wait` | Fix the code; retrying does not help |
+| `2` | The job ended `ERROR`: the infrastructure failed and the retries ran out | `wait` | Resubmit the job |
+| `3` | No answer: gateway unreachable, timeout, or a `5xx` (including a `503` after the client's own retries) | All commands | Try again later |
+| `4` | Request refused: a `4xx` other than `404` (invalid job, cycle, resource no node has, reused idempotency key, bad parameters, body too large) | All commands | Fix the request |
+| `5` | Not found: `404` (unknown job, task or blob, or a task that has not run yet) | All commands | Check the id |
+| `6` | Local error: job file missing or not valid JSON, unreadable input, destination folder that cannot be written | `submit`, `artifacts` | Fix the local files |
+| `7` | Invalid answer: an artifact that does not match its digest, or whose path leaves the destination folder (S3) | `artifacts` | Download again; if it repeats, distrust the store |
+| `64` | Usage error: missing or malformed arguments (`EX_USAGE`, `sysexits.h`) | All commands | Fix the invocation |
+| `130` | Interrupted with `Ctrl+C` (128 + SIGINT) | All commands | — |
 
 **Notes:**
-- `wait` returns `0`/`1`/`2` for the final job state (`SUCCEEDED`/`FAILED`/`ERROR`). The codes are shared with the table above, so a `1` or `2` from `wait` can also mean a refused request or an unknown job; the printed status, or its absence, tells them apart (§6.2).
-- A `503` (coordinator unavailable, for example while it restarts) is as ambiguous as no answer, so `submit` retries 3× with the same idempotency key and `wait` keeps polling for up to 60 s (D14.5). If the coordinator is still unavailable after that, the command exits with `1`, like any other `5xx`.
-- `logs -f` returns `0` on `Ctrl+C` (clean stop); other failures follow the table above. `-n` cannot be combined with `-f`.
+- Codes `0`–`2` only ever describe a job's outcome, so no failure of the client can be read as a task failure or an infrastructure failure, the distinction R6 asks for. Every other failure has its own code, grouped by who has to act.
+- A `503` (coordinator unavailable, for example while it restarts) is as ambiguous as no answer, so `submit` retries 3× with the same idempotency key and `wait` keeps polling for up to 60 s (D14.5) before exiting with `3`.
+- `logs -f` returns `0` on `Ctrl+C`: stopping a follow is not an error. `-n` cannot be combined with `-f`.
+- A failure is reported on stderr in one line starting with `dpes:` (a usage error prints the usage first), not as a Python traceback.
 
 ### Environment Variables
 
@@ -648,16 +655,17 @@ Enable on workers via compose (`DPES_FAULT_INJECTION=1`). Then in task spec:
 
 | Symptom | Likely Cause | Action |
 |---------|--------------|--------|
-| A command exits `3` | The gateway cannot be reached | `docker compose -f docker/compose.yaml ps`: the head must be `healthy` and port 8000 free on the host; then `docker logs dpes-head` |
-| A command exits `1` with `HTTP 503` | The coordinator is unavailable: restarting, or failed to start | Retry after a few seconds; `docker logs dpes-head` shows why |
-| `400` on submit | Validation error (cycle, missing input, bad path, unknown field, resource no live node has) | Read every message in `errors[]`; fix the job file |
+| A command exits `3` with `cannot reach the gateway` | The gateway cannot be reached | `docker compose -f docker/compose.yaml ps`: the head must be `healthy` and port 8000 free on the host; then `docker logs dpes-head` |
+| A command exits `3` with `HTTP 503` | The coordinator is unavailable: restarting, or failed to start | Retry after a few seconds; `docker logs dpes-head` shows why |
+| `submit` exits `4` | Validation error (cycle, missing input, bad path, unknown field, resource no live node has) | Read every message printed; fix the job file |
+| `submit` exits `6` | The job file or one of its inputs cannot be read, or is not valid JSON | The message names the file; paths in `inputs` are relative to the job file's folder |
 | A task stays `RUNNING` | The attempt waits in Ray's queue for free resources | Nothing to do: the queue deadline (1 h) and the run deadline (`timeout_s` + 5 s) end any attempt that never starts or goes silent (D09.4) |
 | The image build fails downloading Ray (`ReadTimeoutError`) | A slow or unstable link | Build again; on a very slow link raise `PIP_DEFAULT_TIMEOUT` with `--build-arg` (§4.4) |
 | `docker build` rejects `--progress` or other BuildKit options | Docker installed without buildx (e.g., Ubuntu's `docker.io`) | Build through Compose, which carries its own BuildKit: `docker compose -f docker/compose.yaml build` |
 | `permission denied` on `/var/run/docker.sock` | The user is not in the `docker` group | `sudo usermod -aG docker $USER`, then log in again (or run `newgrp docker`) |
 | After restarting only the head container, tasks never start | Workers do not rejoin a new head by themselves (D14.6) | Restart the whole cluster (`down`, then `up -d`); the journal on `dpes-data` restores every job |
 | A resubmitted job finishes without running anything | Not an error: every task was served from the cache | `cache-stats <job_id>`; set `"cache": false` on a task to force it to run |
-| `artifacts` reports `content does not match` | The download was corrupted in transit | Run it again; a file whose digest does not match is never written |
+| `artifacts` exits `7` with `content does not match` | The download was corrupted in transit | Run it again; a file whose digest does not match is never written |
 | A downloaded binary does not run | File permissions are not transferred (D11.10) | `chmod +x` it |
 
 ## 4.10 Running the Test Suites
@@ -756,7 +764,6 @@ Both extensions follow the project's decision template (`D17.x`), include pseudo
 | 3 containers on 1 machine ≠ 3 machines | Fast container death detection ≠ power loss | Multi-machine cluster experiments; document limit (D06.13) |
 | Blob/result store actor not restarted (`max_restarts=0`) | If its process dies, transfers fail until the cluster restarts; its state is already on disk | Restart it like the coordinator and the log store (D14.6) |
 | Workers do not rejoin a restarted head on their own | Restarting only the control node's container leaves no workers | Restart the whole cluster; the journal restores the jobs (D14.6) |
-| `wait` shares exit codes with request failures | A script cannot tell `FAILED` (1) from a refused request (1), or `ERROR` (2) from an unknown job (2), by the code alone | Distinct codes for request failures; until then, the printed status tells them apart (D15.7) |
 
 ## 6.3 Recommendations for Continuation
 
@@ -791,7 +798,7 @@ Distributed-Process-Execution-System/
 │   ├── logstore.py          # Task logs: numbered fragments per attempt
 │   └── log.py               # Operational log format
 ├── tests/
-│   ├── unit/                # 400 (345 on Windows)
+│   ├── unit/                # 409 (354 on Windows)
 │   ├── integration/         # 55 with local Ray
 │   ├── e2e/                 # 37: cuts C0–C7 + coordinator restart
 │   └── host/                # 9 real Docker tests (worker kill, log trace)
@@ -824,13 +831,14 @@ Distributed-Process-Execution-System/
 | D09.4 | plan/09 | Per-attempt queue/run deadlines with start signal |
 | D12.1 | plan/12 | SQLite results, first writer wins |
 | D14.1 | plan/14 | Coordinator journal = write-ahead log |
-| D15.7 | plan/15 | CLI exit codes, shared by every command |
+| D15.7 | plan/15 | CLI exit codes: 0–2 a job's outcome, one code per kind of failure |
 | D15.13 | plan/15 | Log ceilings: capture on the worker, storage on the control node |
 | D16.1 | plan/16 | Action key = SHA-256 canonical JSON |
 | D16.3 | plan/16 | Cache hit = task SUCCEEDED without attempt |
 | D17.1 | plan/17 | In-flight deduplication key = action_key |
 | D18.1 | plan/18 | pip timeout and retries as build arguments |
 | D18.2 | plan/18 | Delivery order: the version tag last |
+| D18.3 | plan/18 | Exit codes that do not overlap job outcomes |
 
 ## 7.3 Glossary
 

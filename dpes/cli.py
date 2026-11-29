@@ -10,6 +10,7 @@
 
 import argparse
 import codecs
+import contextlib
 import json
 import os
 import sys
@@ -22,10 +23,16 @@ import uuid
 from dpes.hashing import digest
 from dpes.spec import is_workspace_path
 
+# 0-2 are only ever a job's outcome; every other failure has its own code, so
+# a script never reads a client failure as a task's or the platform's (D15.7).
 EXIT_BY_STATE = {"SUCCEEDED": 0, "FAILED": 1, "ERROR": 2}
-EXIT_HTTP_ERROR = 1  # the gateway refused or broke, other than 404 (D15.7)
-EXIT_NOT_FOUND = 2  # 404: no such job, task or attempt (D15.7)
-EXIT_REQUEST_FAILED = 3  # no answer at all (D15.7)
+EXIT_NO_ANSWER = 3  # unreachable, timed out or a 5xx: try again later
+EXIT_REFUSED = 4  # a 4xx other than 404: the request has to change
+EXIT_NOT_FOUND = 5  # 404: no such job, task, blob, or the task has not run
+EXIT_LOCAL = 6  # the job file, an input or the destination folder
+EXIT_INVALID_ANSWER = 7  # an artifact that fails its digest or path check
+EXIT_USAGE = 64  # EX_USAGE of sysexits.h; argparse's own 2 is ERROR in `wait`
+EXIT_INTERRUPTED = 130  # 128 + SIGINT
 
 READ_CHUNK = 8192  # bytes asked of a followed log per read
 
@@ -47,13 +54,29 @@ class GatewayUnreachable(NoAnswer):
     """No answer at all."""
 
 
+class InvalidAnswer(Exception):
+    """The gateway answered with data that fails its verification (S3)."""
+
+
+class LocalError(Exception):
+    """A file on this machine could not be read or written."""
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse, with usage errors under the client's own code."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_USAGE, f"{self.prog}: error: {message}\n")
+
+
 SUBMIT_TRIES = 3
 UNANSWERED_GRACE_S = 60  # how long `wait` rides out a coordinator's silence
 DEFAULT_LINES = 1000  # `logs` prints this many lines from the end (D15.7)
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="dpes")
+    parser = _Parser(prog="dpes")
     parser.add_argument(
         "--url", default=os.environ.get("DPES_URL", "http://localhost:8000")
     )
@@ -110,17 +133,34 @@ def main(argv=None) -> int:
             view = read(job_url)
         print(json.dumps(view, indent=2))
         return EXIT_BY_STATE[view["state"]]
-    except (RequestFailed, OSError) as error:
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    except (RequestFailed, InvalidAnswer, LocalError, OSError) as error:
         print(f"dpes: {error}", file=sys.stderr)
-        return _failure_code(error, args.command)
+        return _failure_code(error)
+
+
+@contextlib.contextmanager
+def _local(path):
+    """Report a failure on a file of this machine as the client's own."""
+    try:
+        yield
+    except OSError as error:
+        raise LocalError(f"{path}: {error.strerror or error}") from None
 
 
 def _submit(base, job_file):
     """Upload each task's listed inputs, then send the job with digests."""
-    with open(job_file, "rb") as handle:
-        document = json.loads(handle.read())
+    with _local(job_file), open(job_file, "rb") as handle:
+        text = handle.read()
+    try:
+        document = json.loads(text)
+    except ValueError as error:  # not JSON, or not UTF-8
+        raise LocalError(f"{job_file}: not valid JSON: {error}") from None
     folder = os.path.dirname(os.path.abspath(job_file))
-    for task in (document.get("tasks") or {}).values():
+    # Anything that is not a map of tasks is the gateway's to refuse.
+    tasks = document.get("tasks") if isinstance(document, dict) else None
+    for task in tasks.values() if isinstance(tasks, dict) else ():
         if isinstance(task, dict) and isinstance(task.get("inputs"), list):
             task["inputs"] = {
                 path: _upload(base, os.path.join(folder, path))
@@ -141,7 +181,7 @@ def _submit(base, job_file):
 
 
 def _upload(base, path):
-    with open(path, "rb") as handle:
+    with _local(path), open(path, "rb") as handle:
         data = handle.read()
     name = digest(data)
     _request(f"{base}/blobs/{name}", data, method="PUT")
@@ -150,17 +190,20 @@ def _upload(base, path):
 
 def _download(base, view, task, folder):
     """Fetch every output of `task`, each checked against its digest."""
+    if task not in view["tasks"]:
+        raise RequestFailed(f"unknown task {task!r}", status=404)
     outputs = view["tasks"][task]["outputs"]
     for path, name in outputs.items():
         if not is_workspace_path(path):  # never write outside `folder`
-            raise RequestFailed(f"refusing artifact path {path!r}")
+            raise InvalidAnswer(f"refusing artifact path {path!r}")
         data = _request(f"{base}/blobs/{name}")
         if digest(data) != name:
-            raise RequestFailed(f"{path}: content does not match {name}")
+            raise InvalidAnswer(f"{path}: content does not match {name}")
         target = os.path.join(folder, path)
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        with open(target, "wb") as handle:
-            handle.write(data)
+        with _local(target):
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "wb") as handle:
+                handle.write(data)
 
 
 def _logs(base, job_id, task, follow, offset, lines):
@@ -208,39 +251,23 @@ def _tail(data, lines):
     return "".join(text.splitlines(keepends=True)[-lines:])
 
 
-def _failure_code(error, command):
-    """Map any failure to D15.7 exit codes for ALL commands.
+def _failure_code(error):
+    """The exit code of a command that could not finish (D15.7).
 
-    Exit code mapping (D15.7, extended to all commands):
-      0 = success (logs: served/followed; others: handled before this)
-      1 = HTTP error 4xx/5xx except 404 (gateway/server error)
-      2 = HTTP 404 (job/task/attempt/blob not found)
-      3 = Connection error / gateway unreachable / no answer (poll timeout)
-
-    The `wait` command uses EXIT_BY_STATE for job completion (0/1/2);
-    only connection failures reach here and map to 3.
-    """
-    # 1. No answer at all: network down, connection refused, etc.
-    if isinstance(error, GatewayUnreachable):
-        return EXIT_REQUEST_FAILED  # 3
-
-    # 2. Gateway answered with HTTP error code (RequestFailed or NoAnswer with status)
-    if isinstance(error, RequestFailed) and error.status is not None:
-        if error.status == 404:
-            return EXIT_NOT_FOUND          # 2
-        # Any other 4xx/5xx (400, 500, 503, etc.) -> exit 1
-        return EXIT_HTTP_ERROR             # 1
-
-    # 3. NoAnswer from _poll timeout (no status attribute)
-    if isinstance(error, NoAnswer):
-        return EXIT_REQUEST_FAILED         # 3
-
-    # 4. Other OSError (DNS, timeout, connection refused, etc.)
-    if isinstance(error, OSError):
-        return EXIT_REQUEST_FAILED         # 3
-
-    # 5. Fallback (should not happen)
-    return EXIT_REQUEST_FAILED             # 3
+    A 5xx says the system could not answer, nothing about the request, so it
+    is as much "try again later" as silence is (plan/14, D14.5). An OSError
+    that reaches here was raised by the connection: local files are wrapped
+    in LocalError where they are opened."""
+    if isinstance(error, LocalError):
+        return EXIT_LOCAL
+    if isinstance(error, InvalidAnswer):
+        return EXIT_INVALID_ANSWER
+    status = getattr(error, "status", None)
+    if status == 404:
+        return EXIT_NOT_FOUND
+    if status is not None and 400 <= status < 500:
+        return EXIT_REFUSED
+    return EXIT_NO_ANSWER
 
 
 def _call(url, body=None):

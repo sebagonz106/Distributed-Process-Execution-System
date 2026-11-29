@@ -307,11 +307,11 @@ class Job:
 
 ---
 
-### D15.7 — CLI: comando `logs`
+### D15.7 — CLI: comando `logs` y códigos de salida
 
-**Contexto:** El usuario necesita consultar logs históricos y seguirlos en vivo desde la línea de comandos.
+**Contexto:** El usuario necesita consultar logs históricos y seguirlos en vivo desde la línea de comandos, y un script necesita saber, por el código de salida, cómo terminó cada orden del cliente.
 
-**Decisión:** Nuevo subcomando `logs` con flags `-f/--follow`, `-o/--offset`, `-n/--lines`.
+**Decisión:** Nuevo subcomando `logs` con flags `-f/--follow`, `-o/--offset`, `-n/--lines`, y una sola tabla de códigos de salida para todos los comandos.
 
 **Uso:**
 ```bash
@@ -332,16 +332,30 @@ py -m dpes.cli logs <job_id> <task> -o 5000 -f
 - `follow=False`: `GET /jobs/{id}/tasks/{task}/logs?offset={o}&limit={n}` → imprime cuerpo y sale.
 - `follow=True`: `GET /jobs/{id}/tasks/{task}/logs?follow=1&offset={o}` con `stream=True` → itera chunks e imprime en tiempo real. Maneja `KeyboardInterrupt` limpio.
 
-**Códigos de salida:**
-- 0: éxito
-- 1: error HTTP (4xx, 5xx)
-- 2: job/task no encontrado (404)
-- 3: error de conexión / gateway inalcanzable
+**Códigos de salida** (todos los comandos):
+
+| Código | Significado | Comandos | Qué hace quien llama |
+|:------:|-------------|----------|----------------------|
+| 0 | Éxito. En `wait`, el trabajo terminó `SUCCEEDED` | todos | Nada |
+| 1 | El trabajo terminó `FAILED`: falló una tarea | `wait` | Corregir el código; reintentar no sirve |
+| 2 | El trabajo terminó `ERROR`: falló la infraestructura y se agotaron los reintentos | `wait` | Reenviar el trabajo |
+| 3 | Sin respuesta: pasarela inalcanzable, tiempo agotado o `5xx`, `503` incluido tras los reintentos del cliente (D14.5) | todos | Reintentar más tarde |
+| 4 | Petición rechazada: `4xx` salvo `404` (trabajo inválido, ciclo, recurso que ningún nodo tiene, clave de idempotencia reutilizada, parámetros malos, cuerpo demasiado grande) | todos | Corregir la petición |
+| 5 | No encontrado: `404` (trabajo, tarea o blob desconocidos, o tarea que aún no ha corrido) | todos | Revisar el identificador |
+| 6 | Error local: fichero del trabajo ausente o con JSON inválido, entrada ilegible, carpeta de destino donde no se puede escribir | `submit`, `artifacts` | Arreglar los ficheros locales |
+| 7 | Respuesta inválida: un artefacto que no coincide con su digest o cuya ruta sale de la carpeta de destino (S3) | `artifacts` | Volver a descargar; si se repite, desconfiar del almacén |
+| 64 | Uso incorrecto: argumentos que faltan o están mal (`EX_USAGE`, `sysexits.h`) | todos | Corregir la invocación |
+| 130 | Interrumpido con Ctrl+C (128 + SIGINT); dejar de seguir un log con `logs -f` sale con 0 | todos | — |
+
+0, 1 y 2 son solo resultados de un trabajo, así que ningún fallo del cliente se
+confunde con un fallo de la tarea o de la infraestructura, la distinción de R6.
+Los fallos se agrupan por quién tiene que actuar: 3 es transitorio, 4 y 5 son de
+la petición, 6 de la máquina local y 7 de la integridad de lo recibido. Un `5xx`
+cuenta como falta de respuesta: el sistema no pudo contestar, y eso no dice
+nada de la petición. Los códigos se resuelven en un solo sitio
+(`_failure_code`), no dentro de cada ruta.
 
 **Al implementar (2026-11-20):**
-- Los tres códigos de fallo se resuelven en un solo sitio (`_failure_code`), no
-  dentro de cada ruta: el resto de comandos sigue devolviendo 3 para todo y la
-  asimetría queda declarada como deuda.
 - **`-n` es exacto, no una estimación por bytes.** El plan hablaba de calcular
   `offset = tamaño - N·media_de_línea`, pero el tamaño no está expuesto por HTTP
   y un offset adivinado puede empezar en mitad de una línea. `logs` pide desde
@@ -362,19 +376,18 @@ py -m dpes.cli logs <job_id> <task> -o 5000 -f
   coordinador en esa ruta se quedaba sin respuesta (el cliente veía una conexión
   cerrada) en vez de un 503. Ahora solo `BrokenPipeError` y
   `ConnectionResetError` cuentan como cliente que se fue; lo demás llega como
-  503, que es lo que `logs` convierte en su código 1.
+  503, que es lo que `logs` convierte en su código 3.
 - `tests/e2e/gateway_client.cli` acepta `url=` para poder probar el caso «no hay
   pasarela» sin salir del contenedor.
 
 **Consecuencias:**
 
-- **Deuda declarada:** `status`, `artifacts` y `submit` siguen devolviendo 3
-  ante cualquier fallo de petición, 404 incluido. Unificarlos con D15.7 es
-  trabajo pendiente de un paso posterior; hasta entonces, la diferencia está
-  documentada aquí y en el docstring del CLI.
-- Un error de uso (por ejemplo `-n` junto a `-f`) sale con **2**, como
-  cualquier error de `argparse`; se distingue por el mensaje, no por el número.
-  Es una limitación de `argparse` que se asume, no se rodea.
+- Un error de uso (por ejemplo `-n` junto a `-f`) sale con **64**. `argparse`
+  saldría con 2, que en `wait` significa `ERROR`; el analizador del cliente
+  redefine su `error` para usar el código propio.
+- Un fichero de trabajo ilegible, una carpeta de destino donde no se puede
+  escribir, una tarea que el trabajo no tiene y una interrupción salen con su
+  código y un mensaje de una línea, no con una traza de Python.
 - `logs` no usa `Idempotency-Key`: es solo lectura.
 
 ---
@@ -1115,11 +1128,11 @@ transporte HTTP y `_Client.events`.
 | `-f -o N` pide el seguimiento desde N | `test_following_from_an_offset_asks_from_there` | Unit |
 | Un carácter partido entre fragmentos se imprime entero | `test_a_character_split_between_fragments_is_printed_whole` | Unit |
 | Ctrl+C corta el seguimiento con 0 | `test_ctrl_c_stops_a_follow_without_an_error` | Unit |
-| Trabajo, tarea o intento inexistente → 2 (404) | `test_an_unknown_job_is_not_found`, `test_an_unknown_task_is_not_found`, `test_a_task_that_never_ran_is_not_found` | Unit |
-| Un 4xx/5xx que no es 404 → 1 | `test_any_other_refusal_of_the_gateway_is_one` | Unit |
-| Un coordinador que falla → 1 (503), no un corte | `test_a_coordinator_that_breaks_is_one` | Unit |
+| Trabajo, tarea o intento inexistente → 5 (404) | `test_an_unknown_job_is_not_found`, `test_an_unknown_task_is_not_found`, `test_a_task_that_never_ran_is_not_found` | Unit |
+| Un 4xx que no es 404 → 4 | `test_any_other_refusal_of_the_gateway_is_four` | Unit |
+| Un coordinador que falla → 3 (503), no un corte | `test_a_coordinator_that_breaks_is_three` | Unit |
 | Sin respuesta de la pasarela → 3 | `test_a_gateway_that_cannot_answer_at_all_is_three` | Unit |
-| `-n` con `-f` y `-n` negativo son error de uso (2, sin petición) | `test_lines_and_follow_together_are_a_usage_error`, `test_a_negative_line_count_is_a_usage_error` | Unit |
+| `-n` con `-f` y `-n` negativo son error de uso (64, sin petición) | `test_lines_and_follow_together_are_a_usage_error`, `test_a_negative_line_count_is_a_usage_error` | Unit |
 | Un coordinador que falla en la ruta de logs es 503, no un corte | `LogApiTest.test_a_coordinator_that_breaks_is_unavailable_not_a_cut` | Unit |
 | El registro de lo servido existe ya cuando el cliente ve el cuerpo | `LogApiTest.test_serving_a_log_is_logged_with_its_execution`, `test_a_follow_that_reaches_the_end_says_so` | Unit |
 | El log de un intento acabado se sirve entero | `test_the_log_of_a_finished_attempt_is_served_whole` | E2E |
@@ -1127,8 +1140,8 @@ transporte HTTP y `_Client.events`.
 | `-n` recorta el final | `test_lines_keeps_the_end_of_the_log` | E2E |
 | El log de una tarea fallida también se sirve | `test_the_log_of_a_failed_task_is_served_too` | E2E |
 | `-f` imprime **antes** de que la tarea termine | `test_following_prints_while_the_task_still_runs` | E2E |
-| Un trabajo o tarea inexistente → 2 (404) | `test_a_job_or_task_that_does_not_exist_is_not_found` | E2E |
-| Una petición rechazada → 1 (400) | `test_a_refused_request_is_one` | E2E |
+| Un trabajo o tarea inexistente → 5 (404) | `test_a_job_or_task_that_does_not_exist_is_not_found` | E2E |
+| Una petición rechazada → 4 (400) | `test_a_refused_request_is_four` | E2E |
 | Una pasarela que no está → 3 | `test_a_gateway_that_is_not_there_is_three` | E2E |
 
 **Verificación (2026-11-20 → 2026-11-21, clúster de tres nodos):**
