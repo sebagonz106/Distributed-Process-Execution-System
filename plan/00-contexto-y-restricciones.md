@@ -1,8 +1,8 @@
 # 00 — Contexto, alcance y restricciones
 
-- **Fecha:** 2026-11-27
+- **Fecha:** 2026-11-29
 - **Estado:** vigente
-- **Paso:** proyecto completo (8 de 9 fases cerradas, entrega 1 dic 2026)
+- **Paso:** proyecto completo: 9 de 9 fases cerradas, versión `v1.0.0` (entrega 1 dic 2026)
 
 Este documento fija el punto de partida: qué se pide, qué viene impuesto y qué
 queda por decidir. Cada paso posterior añade un documento numerado en esta

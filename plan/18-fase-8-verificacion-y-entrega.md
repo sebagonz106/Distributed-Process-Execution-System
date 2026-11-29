@@ -1,10 +1,8 @@
 # 18 — Fase 8, parte B: verificación en Linux y entrega
 
 - **Fecha:** 2026-11-28
-- **Estado:** en curso. Están hechos la verificación completa en Linux (§3),
-  el informe al día (§5), los códigos de salida (D18.3), la demostración desde
-  un clon limpio (D18.4), la publicación de la imagen en la CI (D18.5) y el
-  README (D18.6); queda la versión etiquetada
+- **Estado:** cerrada el 2026-11-29 con el corte C8 (§9) y la versión
+  `v1.0.0` (D18.7)
 - **Quién:** personas A y B (D04.7)
 - **Paso:** Fase 8 de [03-fases-y-dependencias.md](03-fases-y-dependencias.md),
   en la parte que no cubre [14](14-fase-8-recuperacion-del-coordinador.md):
@@ -24,7 +22,7 @@
 | T6: demostración desde un clon limpio | D18.4 |
 | T3: publicación de la imagen | D18.5 |
 | README con lo básico | D18.6 |
-| Versión etiquetada | Pendiente, la última (D18.2) |
+| Versión etiquetada | D18.7 |
 
 ## 2. Decisiones
 
@@ -229,6 +227,28 @@
 - **Consecuencias:** las dos versiones se mantienen a la par: un cambio en una
   va también a la otra, con las mismas secciones y los mismos enlaces.
 
+### D18.7 — La versión entregada es `v1.0.0`, una etiqueta anotada
+
+- **Contexto:** el corte C8 pide la versión etiquetada. D18.2 la deja para el
+  final, y D18.5 publica la imagen cuando se sube una etiqueta `v*`.
+- **Opciones:**
+  - (a) una etiqueta ligera o (b) una anotada;
+  - numerarla `v1.0.0` o dentro de `v0.x`;
+  - además, una página de *release* en GitHub.
+- **Decisión:** (b), `v1.0.0`, sobre el commit que cierra la Fase 8. La página
+  de *release* es opcional y no forma parte del corte.
+- **Porqué:** una etiqueta anotada guarda quién la puso, cuándo y por qué, y
+  es la que `git describe` toma por defecto como versión. 1.0.0 porque es la
+  primera versión entregada: cumple R1–R9 y su interfaz queda fijada (el
+  formato del trabajo, la API HTTP y los códigos de salida), así que desde
+  aquí un cambio incompatible es una versión mayor; es el mismo argumento que
+  usó D18.3 para cambiar los códigos antes. El prefijo `v` es el que espera
+  el paso de publicación.
+- **Consecuencias:** el commit etiquetado no puede citar la ejecución de la CI
+  de su propia etiqueta, que todavía no existe. La evidencia del cierre es la
+  ejecución sobre `main` (§9); la de la etiqueta repite todas las suites antes
+  de publicar `v1.0.0` y `latest`.
+
 ## 3. Verificación en Linux
 
 Hasta ahora, lo que necesita Ray solo se había probado en la CI y en Docker
@@ -361,3 +381,19 @@ comprobación del guion solo exige que el reenvío no ejecute nada.
 | El ejemplo es un trabajo válido | El bloque JSON, leído con `json.loads` | Válido |
 | El paso a paso funciona | `submit`, `wait`, `artifacts` y `logs` tal como están escritos, contra el clúster | Todos salen con 0; el log de `test` imprime `hola, mundo` |
 | Lo que solo se ve en GitHub | El diagrama Mermaid y la insignia de la CI | Al subir el cambio |
+
+## 9. Cierre de la Fase 8: el corte C8
+
+La ejecución 46775176933 de la CI, sobre `4aa3e0a` en `main`, pasó entera:
+unitarias y cobertura; en el clúster, unitarias como root, integración, la
+demostración desde la copia limpia (117 s) y la publicación de la imagen.
+
+| Criterio de C8 ([03](03-fases-y-dependencias.md)) | Evidencia |
+|---------------------------------------------------|-----------|
+| Desde un clon limpio, un comando levanta el clúster y ejecuta los guiones de C1 a C7 | `scripts/demo.py` (D18.4): en esa ejecución, desde la copia limpia de la CI; en Ubuntu, desde un clon (§7) |
+| La imagen está publicada | El paso de publicación de esa ejecución subió `main` a `ghcr.io/sebagonz106/distributed-process-execution-system`; su manifiesto se lee sin credenciales (HTTP 200) |
+| La versión está etiquetada | `v1.0.0` sobre el commit que cierra la fase (D18.7); la ejecución de la etiqueta publica `v1.0.0` y `latest` |
+| Reiniciar el coordinador a mitad de un trabajo no impide que termine | `tests/e2e/test_restart.py`, dentro de la demostración de esa ejecución |
+
+El commit de cierre solo cambia documentación: el código etiquetado es el que
+pasó esa ejecución.
