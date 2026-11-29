@@ -269,7 +269,8 @@ cumplido; con él se cumplen los nueve requisitos.
 Fase 8 cerrada el 2026-11-29 con el corte C8 y la versión `v1.0.0`, una
 etiqueta anotada sobre el commit de cierre (D18.7; evidencia en
 [plan/18](plan/18-fase-8-verificacion-y-entrega.md) §9: CI 46775176933 sobre
-`4aa3e0a`). Hecho: F7.7, el coordinador sobrevive a su reinicio (persona
+`4aa3e0a`; sobre `f82cbc3`, la de `main` 46781607932 y la de la etiqueta
+46781695362, que publicó `v1.0.0` y `latest`). Hecho: F7.7, el coordinador sobrevive a su reinicio (persona
 A, [plan/14](plan/14-fase-8-recuperacion-del-coordinador.md); corte
 `tests/e2e/test_restart.py`); y de Sebastian, la comparación arquitectónica
 (T5), el informe técnico con el manual de uso y los diagramas regenerados.

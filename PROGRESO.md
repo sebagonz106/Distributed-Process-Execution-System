@@ -43,9 +43,11 @@
 
 **Versión `v1.0.0`**, una etiqueta anotada sobre el commit que cierra la Fase 8
 con el corte C8 ([plan/18](plan/18-fase-8-verificacion-y-entrega.md) §9,
-D18.7). La CI de `main` está en verde sobre `4aa3e0a` (ejecución 46775176933),
-con la demostración desde la copia limpia y la publicación de la imagen; la
-ejecución de la etiqueta publica `v1.0.0` y `latest` en GHCR.
+D18.7). La CI de `main` está en verde sobre ese commit, `f82cbc3` (ejecución
+46781607932), con la demostración desde la copia limpia y la publicación de la
+imagen; la ejecución de la etiqueta (46781695362) pasó entera y publicó
+`v1.0.0` y `latest` en GHCR, la misma imagen, que se descarga sin
+credenciales.
 
 **Verificado también en Linux, fuera de la CI** (Ubuntu 24.04): las cuatro
 suites en verde y la demostración manual completa, con la compilación repartida

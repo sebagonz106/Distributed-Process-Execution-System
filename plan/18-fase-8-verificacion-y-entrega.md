@@ -397,3 +397,19 @@ demostración desde la copia limpia (117 s) y la publicación de la imagen.
 
 El commit de cierre solo cambia documentación: el código etiquetado es el que
 pasó esa ejecución.
+
+**Tras etiquetar.** El commit de cierre es `f82cbc3`, y `v1.0.0` es una
+etiqueta anotada sobre él. Las dos ejecuciones de la CI sobre ese commit
+pasaron enteras: la de `main` (46781607932) y la de la etiqueta (46781695362),
+que publicó `v1.0.0` y `latest`. En GHCR, consultado sin credenciales:
+
+| Etiqueta | Digest | Publicada por |
+|----------|--------|---------------|
+| `v1.0.0` | `sha256:768c0718f4e1bc16c1b2b8d21e3ad6f5f1cf8425d2d3ac5e6a889bc8431af2b6` | 46781695362 |
+| `latest` | `sha256:768c0718f4e1bc16c1b2b8d21e3ad6f5f1cf8425d2d3ac5e6a889bc8431af2b6` | 46781695362 |
+| `main` | `sha256:1ff361af44045c79e6e2e490dc1d25fbdecb9129bfb85055a361ea069dde8cf5` | 46781607932 |
+
+`v1.0.0` y `latest` son la misma imagen: la que pasó las suites de la
+ejecución de la etiqueta. `main` tiene otro digest aunque sale del mismo
+commit: dos construcciones del mismo código no dan los mismos bytes, que es el
+motivo de D18.5 para publicar la imagen probada en vez de reconstruirla.
