@@ -26,6 +26,11 @@ jobs:
   cluster:
     needs: unit
     runs-on: ubuntu-latest
+    # packages: write is for the last step only: it publishes the image that
+    # passed every suite (plan/18, D18.5).
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v7
       - name: Build the image and start the cluster
@@ -38,12 +43,22 @@ jobs:
         run: >
           docker compose -f docker/compose.yaml exec -T head
           python -m unittest discover -s tests/integration
-      - name: End-to-end tests (functional cuts)
-        run: >
-          docker compose -f docker/compose.yaml exec -T head
-          python -m unittest discover -s tests/e2e
-      - name: From the host - a worker dies mid-task, logs trace a job (D09.7, D10)
-        run: python3 -m unittest discover -s tests/host
+      # A checkout is a clean clone: the demonstration runs the example job,
+      # the end-to-end cuts and the host tests from here (T6, plan/18 D18.4).
+      - name: Demonstration from a clean clone - example job, cuts, host tests
+        run: python3 scripts/demo.py
+      - name: Publish the tested image (T3, plan/18 D18.5)
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tags="$GITHUB_REF_NAME latest"; else tags=main; fi
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in $tags; do
+            docker tag dpes:dev "$image:$tag"
+            docker push "$image:$tag"
+          done
       - name: Cluster logs
         if: failure()
         run: docker compose -f docker/compose.yaml logs

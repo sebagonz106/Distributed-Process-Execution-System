@@ -59,9 +59,13 @@ El informe técnico y su manual están al día con el código
 salida del cliente ya no se solapan: 0, 1 y 2 son solo el resultado de un
 trabajo, y cada fallo del cliente tiene el suyo (D18.3, D15.7).
 
-De la Fase 8 falta, en este orden (D18.2): la demostración desde un clon
-limpio (T6) con la publicación de la imagen (T3), un README con lo básico y,
-al final, la versión etiquetada. Ya están el
+La demostración desde un clon limpio es un comando, `scripts/demo.py`, y la
+CI la ejecuta en cada push (T6, D18.4). La CI publica en GHCR la misma imagen
+que probó: `main` con cada push en verde y `vX.Y.Z` con cada etiqueta (T3,
+D18.5); el dueño del paquete lo hace público una vez.
+
+De la Fase 8 falta, en este orden (D18.2): un README con lo básico y, al
+final, la versión etiquetada. Ya están el
 coordinador que sobrevive a su reinicio (A, [plan/14](plan/14-fase-8-recuperacion-del-coordinador.md)),
 la comparación arquitectónica y el informe con el manual (B).
 

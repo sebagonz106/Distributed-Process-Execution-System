@@ -30,3 +30,7 @@ COPY dpes dpes
 COPY tests tests
 COPY experiments experiments
 COPY examples examples
+
+# Links the package published on GHCR to this repository (plan/18, D18.5).
+# Last, so that it invalidates no cached layer.
+LABEL org.opencontainers.image.source="https://github.com/sebagonz106/Distributed-Process-Execution-System"

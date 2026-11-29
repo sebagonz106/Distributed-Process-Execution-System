@@ -1,9 +1,10 @@
 # 18 — Fase 8, parte B: verificación en Linux y entrega
 
 - **Fecha:** 2026-11-28
-- **Estado:** en curso. La verificación completa en Linux (§3) y el informe al
-  día (§5) están hechos; quedan la demostración desde un clon limpio (T6), la
-  publicación de la imagen (T3), el README y la versión etiquetada
+- **Estado:** en curso. Están hechos la verificación completa en Linux (§3),
+  el informe al día (§5), los códigos de salida (D18.3), la demostración desde
+  un clon limpio (D18.4) y la publicación de la imagen en la CI (D18.5);
+  quedan el README y la versión etiquetada
 - **Quién:** personas A y B (D04.7)
 - **Paso:** Fase 8 de [03-fases-y-dependencias.md](03-fases-y-dependencias.md),
   en la parte que no cubre [14](14-fase-8-recuperacion-del-coordinador.md):
@@ -20,8 +21,8 @@
 | La imagen se construye también con una red lenta | D18.1 |
 | Informe técnico al día con lo construido | Hecho (§5) |
 | Códigos de salida del cliente sin solapes | D18.3 |
-| T6: demostración desde un clon limpio | Pendiente |
-| T3: publicación de la imagen | Pendiente |
+| T6: demostración desde un clon limpio | D18.4 |
+| T3: publicación de la imagen | D18.5 |
 | README con lo básico | Pendiente |
 | Versión etiquetada | Pendiente, la última (D18.2) |
 
@@ -120,6 +121,84 @@
   Las pruebas que fijaban 1 y 2 para los fallos de petición esperan ahora 3, 4
   y 5. El informe pierde el límite conocido de los códigos compartidos. El
   orden de D18.2 no cambia: este arreglo va antes de T6.
+
+### D18.4 — Demostración desde un clon limpio: un guion de Python
+
+- **Contexto:** el corte C8 pide que, desde un clon limpio, un comando levante
+  el clúster y ejecute los guiones de C1 a C7 ([03](03-fases-y-dependencias.md));
+  según D03.4, los guiones acumulados de los cortes son la demostración. El
+  equipo trabaja en Windows y en Linux. El informe hablaba de un `demo.sh` o de
+  `make demo`.
+- **Opciones:**
+  - (a) un `demo.sh` en bash;
+  - (b) `make demo`;
+  - (c) un guion de Python con la biblioteca estándar;
+  - (d) dejar la secuencia de comandos escrita en el manual.
+- **Decisión:** (c), `scripts/demo.py`. Recorre, en orden:
+  1. construir la imagen y levantar el clúster (`up -d --build --wait`), y
+     esperar a que Ray vea los tres nodos;
+  2. el ejemplo como lo hace un usuario: enviar `examples/hola`, esperarlo,
+     descargar el binario y ejecutarlo si el anfitrión es Linux, y
+     reenviarlo y comprobar que la caché sirve todas sus tareas (C7);
+  3. los cortes: las pruebas de extremo a extremo dentro del nodo de control
+     (C0 a C7 y el reinicio del coordinador) y las de desde el anfitrión
+     (caída real de un trabajador y traza de logs).
+
+  Se detiene en el primer paso que falla, con código distinto de 0, y deja el
+  clúster en marcha.
+- **Porqué:** Python ya es un requisito del cliente y corre igual en Windows y
+  en Linux. bash no está en PowerShell, y `make` no viene ni en Windows ni en
+  un Ubuntu de escritorio: (a) y (b) añadirían un requisito solo para la
+  demostración. (d) no es «un comando». El binario se ejecuta solo en un
+  anfitrión Linux: es un ELF compilado en los trabajadores, y en Linux los
+  contenedores corren con la arquitectura del anfitrión. En Windows y macOS
+  corren dentro de una máquina virtual, y lo ejecuta la tarea `test` del
+  propio trabajo.
+- **Evidencia continua:** en la CI, el guion sustituye a los pasos separados de
+  extremo a extremo y desde el anfitrión, con los mismos comandos. La copia que
+  obtiene la CI es un clon limpio, así que cada push vuelve a demostrar T6.
+- **Consecuencias:** cambian los nombres de esos pasos de la CI. El guion no
+  entra en la imagen: el `Dockerfile` copia solo `dpes`, `tests`,
+  `experiments` y `examples`.
+
+### D18.5 — La CI publica la misma imagen que probó
+
+- **Contexto:** D02.14 fija la entrega continua: con la rama principal en verde
+  y en cada etiqueta de versión, la imagen se publica en el registro de
+  contenedores de GitHub (GHCR). La imagen se construye en el trabajo
+  `cluster` de la CI y ahí pasa las cuatro suites.
+- **Opciones:**
+  - (a) un flujo aparte que construye y publica al etiquetar;
+  - (b) un trabajo de publicación que depende de `cluster` y vuelve a
+    construir;
+  - (c) un último paso de `cluster` que etiqueta y sube la imagen que acaba de
+    pasar las pruebas.
+
+  Y para ejecutarlo: las acciones oficiales de Docker, aprobadas en
+  [04](04-plan-de-implementacion.md), o la CLI de `docker`.
+- **Decisión:** (c), con la CLI de `docker`. El nombre es
+  `ghcr.io/<propietario>/<repositorio>`, en minúsculas como exige Docker. Cada
+  push en verde a `main` publica la etiqueta `main`; cada etiqueta de versión
+  `vX.Y.Z` publica `vX.Y.Z` y `latest`. El trabajo `cluster` recibe el permiso
+  `packages: write`, y el `Dockerfile`, la etiqueta OCI
+  `org.opencontainers.image.source`, que enlaza el paquete con el repositorio.
+- **Porqué:** (a) publicaría aunque las pruebas fallen. (b) reconstruye, y la
+  construcción no es reproducible bit a bit: `requirements.txt` fija solo Ray,
+  y los paquetes de apt y las dependencias de Ray se resuelven al construir,
+  así que la imagen publicada no sería la probada. (c) publica los mismos
+  bytes que pasaron todas las suites. Con la CLI son tres órdenes
+  (`login`, `tag` y `push`) y no hace falta ninguna acción más.
+- **Cómo se usa:** quien no quiera construir descarga la imagen, la renombra
+  como la del clúster y lo levanta sin `--build`:
+  `docker pull <imagen>:v1.0.0`, `docker tag <imagen>:v1.0.0 dpes:dev` y
+  `docker compose -f docker/compose.yaml up -d --wait`. El fichero de
+  composición no cambia.
+- **Lo que la CI no puede hacer:** un paquete nuevo de GHCR es privado. Su
+  dueño (la persona B, dueña del repositorio) lo hace público una vez, desde
+  la configuración del paquete. Publicado con `GITHUB_TOKEN`, el paquete queda
+  enlazado al repositorio y hereda sus permisos de acceso.
+- **Consecuencias:** el primer push en verde a `main` tras este cambio publica
+  `main`; la etiqueta `v1.0.0` (D18.2) publica `v1.0.0` y `latest`.
 
 ## 3. Verificación en Linux
 
@@ -227,3 +306,18 @@ nombres de campos y de eventos, y códigos de salida.
 La prueba que espera a un coordinador mudo ya no consume los 60 s de margen
 de `wait`: lo fija a 0, como la del `503`. La suite unitaria pasa de unos 70 s
 a unos 10 s.
+
+## 7. Pruebas de D18.4 y D18.5
+
+| Qué | Cómo | Resultado |
+|-----|------|-----------|
+| D18.4 desde un clon limpio | `git clone` del repositorio con los cambios de este paso aplicados, idéntico al árbol de trabajo (`diff -r`), y `python3 scripts/demo.py` desde él | En verde en 132 s: el ejemplo `SUCCEEDED`, el binario imprime `hola, mundo` en el anfitrión, el reenvío sale entero de la caché (4 aciertos), 37 pruebas de extremo a extremo y 9 desde el anfitrión |
+| D18.4: un paso que falla detiene la demostración | Sin `docker` en el `PATH` | Sale con 1 y `demo: cannot run docker`, sin traza |
+| D18.4 en la CI | El paso de demostración sustituye a los de extremo a extremo y desde el anfitrión | Se comprueba con el siguiente push |
+| D18.5: el flujo es válido | El YAML de la CI, leído con `yaml.safe_load` | Válido; `cluster` con `packages: write` y la publicación tras la demostración |
+| D18.5: nombres y etiquetas | El paso de publicación ejecutado con `bash`, con `docker` sustituido por `echo` y el entorno de GitHub simulado | Push a `main`: `…/distributed-process-execution-system:main`. Etiqueta `v1.0.0`: `:v1.0.0` y `:latest`. Nombre en minúsculas |
+| D18.5: publicación real | La CI de GitHub | El siguiente push a `main` publica `main`; la etiqueta `v1.0.0`, la versión |
+
+En una máquina que ya ejecutó el ejemplo, también el primer envío sale de la
+caché: el volumen `dpes-data` guarda los resultados entre ejecuciones. La
+comprobación del guion solo exige que el reenvío no ejecute nada.

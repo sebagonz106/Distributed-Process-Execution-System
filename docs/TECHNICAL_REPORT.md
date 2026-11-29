@@ -71,7 +71,7 @@ DPES adopts these patterns but makes **fault-modeling explicit**: every retry, e
 | Persistence | **SQLite** (stdlib) | Atomic transactions for "first writer wins"; one file per owner (coordinator journal, result store). Blobs and logs are plain files. All on the Docker volume `dpes-data` on the control node |
 | Serialization | **JSON** (stdlib) | Explicit trust boundary; client needs only Python |
 | Testing | **unittest** (stdlib) | Four levels: unit (pure modules, plus Linux-only sandbox and executor tests), integration (local Ray), end-to-end + fault injection (Docker cluster), host (real container kill, operational log trace) |
-| CI/CD | **GitHub Actions** | On every push: unit tests and a coverage floor outside the container, then the cluster: unit as root, integration, end-to-end and host tests |
+| CI/CD | **GitHub Actions** | On every push: unit tests and a coverage floor outside the container, then the cluster: unit as root, integration, and the clean-clone demonstration (example job, end-to-end cuts, host tests). A green push to `main` and every version tag publish the very image that passed, to GHCR |
 | OS | Workers: **Linux** (containers). Development: Windows 11 + Docker Desktop; full verification also on Ubuntu 24.04 | Ray limited on Windows; all Ray-dependent code runs in containers |
 
 ## 1.5 System Guarantees (Failure Model)
@@ -295,7 +295,7 @@ Package `dpes`, contracts in `messages.py`, Docker image, compose (1 head + 2 wo
 Journal in SQLite `/var/lib/dpes/coordinator.sqlite` (D14.1); write journal before effect (D14.2); Ray restarts actor, constructor replays (D14.3); in-flight handling (D14.4); client treats 503 as no answer (D14.5); guarantees L1 holds across restart; idempotency keys survive (D14.6).
 
 ### Phase 8 Part B — Verification & Delivery (In Progress)
-Full verification on a Linux workstation outside CI (Ubuntu 24.04, plan/18 §3): every suite green and a manual demonstration of the distributed build, artifacts, chained cache keys and one injected fault per class. The image now builds on slow links: pip's read timeout and retries are raised as build arguments, which the image does not keep (D18.1). Remaining, in this order (D18.2): clean-clone demonstration (T6) with image publishing (T3), README, and the version tag last.
+Full verification on a Linux workstation outside CI (Ubuntu 24.04, plan/18 §3): every suite green and a manual demonstration of the distributed build, artifacts, chained cache keys and one injected fault per class. The image now builds on slow links: pip's read timeout and retries are raised as build arguments, which the image does not keep (D18.1). The client's exit codes no longer overlap a job's outcome (D18.3). The clean-clone demonstration is one command, `scripts/demo.py`, which CI runs on every push (T6, D18.4), and CI publishes the image it tested (T3, D18.5). Remaining, in this order (D18.2): README, and the version tag last.
 
 ## 3.4 Module Map (15 modules, ~3,600 lines)
 
@@ -393,6 +393,28 @@ docker compose -f docker/compose.yaml down -v
 ```
 
 Submitting the same job again finishes at once: every task is served from the content cache (§4.6, `cache_stats`).
+
+### One-Command Demonstration
+
+From the root of a fresh clone, one command builds the image, starts the cluster, runs the example job as above (submit, wait, download and run the binary, resubmit and see the cache), and then every functional cut: the end-to-end tests inside the control node and the host tests outside it (D18.4).
+
+```bash
+python3 scripts/demo.py
+```
+
+It stops at the first step that fails, with a non-zero exit code, and leaves the cluster running. The resubmission must be served entirely from the cache, or the demonstration fails. On a machine that already ran the example, the first submission is served from the cache too: the volume `dpes-data` keeps the results of earlier runs. The binary is run only on a Linux host, where the containers share the host's architecture; elsewhere the job's own `test` task has already run it on a worker. CI runs this same script on every push, from its clean checkout.
+
+### Using the Published Image
+
+CI publishes the image that passed every suite to `ghcr.io/sebagonz106/distributed-process-execution-system`: the tag `main` follows the main branch, and each version tag `vX.Y.Z` is published with `latest` (D18.5). To run the cluster without building, pull it, give it the name the compose file uses, and start without `--build`:
+
+```bash
+docker pull ghcr.io/sebagonz106/distributed-process-execution-system:v1.0.0
+docker tag ghcr.io/sebagonz106/distributed-process-execution-system:v1.0.0 dpes:dev
+docker compose -f docker/compose.yaml up -d --wait
+```
+
+A new GHCR package is private until its owner makes it public in the package settings; once public, it can be pulled without logging in.
 
 ## 4.3 Job Specification Format (`job.json`)
 
@@ -683,7 +705,7 @@ docker compose -f docker/compose.yaml exec -T head python -m unittest discover -
 python3 -m unittest discover -s tests/host
 ```
 
-The code is copied into the image, not mounted: after changing it, rebuild with `up -d --build` before running the cluster suites. The host tests need `docker` without `sudo` (§4.1); they restart the worker they kill and wait until Ray sees three nodes again, so they leave the cluster as they found it. On the verification machine each of the first four suites takes about 70 s and the host tests about 30 s.
+`scripts/demo.py` runs the end-to-end and host suites after the example job (§4.2). The code is copied into the image, not mounted: after changing it, rebuild with `up -d --build` before running the cluster suites. The host tests need `docker` without `sudo` (§4.1); they restart the worker they kill and wait until Ray sees three nodes again, so they leave the cluster as they found it. On the verification machine each of the first four suites takes about 70 s and the host tests about 30 s.
 
 ---
 
@@ -702,15 +724,16 @@ The code is copied into the image, not mounted: after changing it, rebuild with 
 | **Linux Verification** | A/B | Every suite and a manual demonstration on an Ubuntu 24.04 workstation, outside CI ([plan/18](../plan/18-fase-8-verificacion-y-entrega.md) §3) | ✅ Done |
 | **Slow-Link Build** | A/B | pip timeout and retries as build arguments (D18.1) | ✅ Done |
 | **User Guide** | B | Install, submit, query, artifacts, logs, faults, cache, tests: §4 of this report | ✅ Done |
-| **T6: Clean Clone Demo** | B | One script: clone, build and start the cluster, run the demonstration job and the cuts | ⬜ Next |
-| **T3: Image Publish** | B | GitHub Actions workflow that pushes the image to GHCR when a version is tagged | ⬜ With T6 |
-| **README** | A/B | Project summary and quick start, in English with a Spanish version linked from the top | ⬜ After T6 and T3 |
+| **T6: Clean Clone Demo** | B | `scripts/demo.py`: build and start the cluster, run the example job and every cut; CI runs it on each push (D18.4) | ✅ Done |
+| **T3: Image Publish** | B | The CI job that tested the image pushes it to GHCR: `main` on the main branch, `vX.Y.Z` and `latest` on a version tag (D18.5). The package owner makes it public once | ✅ In CI |
+| **Exit Codes** | A/B | Codes 0–2 only describe a job's outcome; every client failure has its own (D18.3) | ✅ Done |
+| **README** | A/B | Project summary and quick start, in English with a Spanish version linked from the top | ⬜ Next |
 | **Version Tag** | A/B | `v1.0.0` on the commit that holds the final documentation; it triggers the image publish (D18.2) | ⬜ Last |
 
 ### 5.1.2 Completion Criteria (Cut C8)
 
-1. From **clean clone**, single command (`demo.sh` or `make demo`) starts cluster and runs **all cuts C1–C7**.
-2. **Image published** on GHCR, version tagged in Git.
+1. From **clean clone**, single command starts cluster and runs **all cuts C1–C7** — ✅ met (`scripts/demo.py`, run by CI on every push).
+2. **Image published** on GHCR, version tagged in Git — publishing is in CI; the tag comes last (D18.2).
 3. **Coordinator restart** mid-job doesn't prevent completion — ✅ met (`tests/e2e/test_restart.py`).
 4. **Architectural comparison** delivered with verified sources — ✅ met.
 5. **Diagrams** regenerated and matching implementation — ✅ met.
@@ -767,7 +790,7 @@ Both extensions follow the project's decision template (`D17.x`), include pseudo
 
 ## 6.3 Recommendations for Continuation
 
-1. **Finish the delivery in the order of D18.2.** Clean-clone demonstration with the image publish, then the README, and the version tag last, so that the tag and the published image hold the final documentation.
+1. **Finish the delivery in the order of D18.2.** The README, then the version tag last, so that the tag and the image published from it hold the final documentation. Make the GHCR package public once it exists.
 2. **Keep CI green on the tag.** It is a completion criterion of C8, and the tag is what the evaluation will check out.
 3. **Keep "no branches, push direct to main" (D04.8).** Review diff locally before push; CI catches regressions.
 4. **Document every decision in `plan/` before coding.** The `context → options → decision → why → consequences` format forces thinking and leaves defense trail.
@@ -811,7 +834,9 @@ Distributed-Process-Execution-System/
 ├── plan/                    # 19 decision docs (00–18, Spanish)
 │   └── diagramas/           # 8 .mmd + .svg pairs
 ├── experiments/             # Ray failure experiment (Phase 0)
-├── .github/workflows/ci.yml # CI: unit + coverage → cluster: unit as root, integration, e2e, host
+├── scripts/
+│   └── demo.py              # Demonstration from a clean clone (T6)
+├── .github/workflows/ci.yml # CI: unit + coverage → cluster: unit as root, integration, demo (e2e, host) → publish
 ├── PROGRESO.md              # Phase board with icons/bars/dates
 ├── CLAUDE.md                # Project mandatory rules
 └── README.md                # Project summary (Phase 8)
@@ -839,6 +864,8 @@ Distributed-Process-Execution-System/
 | D18.1 | plan/18 | pip timeout and retries as build arguments |
 | D18.2 | plan/18 | Delivery order: the version tag last |
 | D18.3 | plan/18 | Exit codes that do not overlap job outcomes |
+| D18.4 | plan/18 | Clean-clone demonstration as a Python script, run by CI |
+| D18.5 | plan/18 | CI publishes the very image it tested |
 
 ## 7.3 Glossary
 
