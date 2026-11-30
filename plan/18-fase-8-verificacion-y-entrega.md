@@ -24,6 +24,7 @@
 | README con lo básico | D18.6 |
 | Versión etiquetada | D18.7 |
 | Un envío demasiado grande sale con su código (`v1.0.1`) | D18.8 |
+| Un fallo del trabajo nunca cuenta como de infraestructura (`v1.0.1`) | D18.9 |
 
 ## 2. Decisiones
 
@@ -291,6 +292,58 @@
   reenvío las reutiliza. Importar la pasarela no arrastra Ray al cliente: Ray
   solo se importa dentro de su `main`.
 
+### D18.9 — Un fallo del trabajo nunca cuenta como de infraestructura (`v1.0.1`)
+
+- **Contexto:** al probar los bordes del sistema contra el clúster aparecieron
+  trabajos que se aceptan, y cuyo intento lanza una excepción que el ejecutor
+  no captura. Ray la entrega como `RayTaskError`, el clasificador la cuenta como
+  `WORKER` (D09.1) y se gastan cuatro intentos antes de terminar en `ERROR`:
+  justo la confusión entre fallo de la tarea y de la infraestructura que R6
+  prohíbe.
+
+  | Caso | Excepción en el trabajador |
+  |------|----------------------------|
+  | Carácter nulo en un argumento, una variable de entorno o una ruta | `ValueError: embedded null byte` |
+  | Nombre de programa de 300 caracteres | `OSError: File name too long` |
+  | Entradas `a` y `a/b` en la misma tarea | `FileExistsError` al colocarlas |
+  | Salida `x` de una dependencia y entrada `x/y` propia | `IsADirectoryError` al colocarlas |
+- **Opciones:**
+  - (a) rechazar en la pasarela, la frontera de confianza, lo que no puede
+    llegar a un proceso: caracteres nulos y rutas que exigen que un fichero
+    sea a la vez un directorio;
+  - (b) capturar en el ejecutor cualquier excepción y devolverla como fallo de
+    la tarea;
+  - (c) enseñar al clasificador a mirar el tipo de excepción dentro de
+    `RayTaskError`.
+- **Decisión:** (a) para lo que se puede saber al recibir el trabajo, y en el
+  espacio aislado, clasificar por `errno` el fallo al lanzar el programa:
+  - la validación rechaza, con todos los errores a la vez, los caracteres nulos
+    en argumentos, valores de entorno y rutas, y que una ruta que llega al
+    espacio de trabajo (entrada propia o salida de una dependencia) esté dentro
+    de otra;
+  - el espacio aislado devuelve 127 si el programa no se encuentra (`ENOENT`,
+    `ENOTDIR`, `ENAMETOOLONG`) y 126 si no puede ejecutarse (`EACCES`, `EPERM`,
+    `ENOEXEC`, `EISDIR`, `ELOOP`), como un intérprete de órdenes. Cualquier otro
+    `errno` sigue siendo del trabajador.
+- **Porqué:** (b) convertiría en fallo de la tarea también los del trabajador,
+  como quedarse sin procesos o sin descriptores (`EAGAIN`, `EMFILE`, `ENOMEM`),
+  que deben reintentarse: el error contrario. (c) ata el clasificador a los
+  detalles del ejecutor y solo actúa después de lanzar un intento que ya se
+  sabía condenado. Con (a), el trabajo se rechaza con 4 antes de gastar nada, y
+  lo único que el espacio aislado decide es si el programa que nombra el
+  trabajo puede ejecutarse o no.
+- **Lo ya aceptado:** el coordinador vuelve a validar cada trabajo al repetir
+  su diario (D14.1), y un constructor que falla deja al coordinador sin
+  arrancar (D14.3). Si las reglas nuevas se aplicaran también ahí, un trabajo
+  aceptado antes de ellas dejaría al sistema respondiendo `503` para siempre.
+  Por eso `parse_job` las aplica solo al admitir; el diario se lee sin ellas,
+  porque lo que guarda ya se aceptó. Una regla de admisión decide qué entra a
+  partir de ahora, no reescribe lo que ya entró.
+- **Consecuencias:** cambian `spec.py`, `sandbox.py` y la lectura del diario en
+  `store.py`. Un trabajo con esos casos sale con 4 al enviarlo. Los trabajos de
+  ese tipo que ya estén en un diario se siguen leyendo, y sus intentos en vuelo
+  vuelven a fallar como antes.
+
 ## 3. Verificación en Linux
 
 Hasta ahora, lo que necesita Ray solo se había probado en la CI y en Docker
@@ -463,3 +516,14 @@ motivo de D18.5 para publicar la imagen probada en vez de reconstruirla.
 | Unitarias, contra la pasarela real en proceso (`tests/unit/test_gateway.py`, `CliTest`) | Entrada de 16 MiB + 1 byte; entrada de 16 MiB justos; trabajo de 20 MiB | Antes del arreglo, las dos que se pasan salían con 3 por `Broken pipe`. Ahora salen con 4, sin que la pasarela reciba nada y sin reintentos; la de 16 MiB justos se envía |
 | Contra el clúster, con el cliente | Los cuatro envíos de D18.8 | 16 MiB + 1: 4. 16 MiB: 0. Trabajo de 2 MiB: 4. Trabajo de 20 MiB: 4. Todos con el tamaño y el límite, en menos de medio segundo |
 | Suites, en Ubuntu, con la imagen reconstruida | Unitarias como root, integración y `scripts/demo.py` (ejemplo, extremo a extremo y desde el anfitrión) | 412, 55, 37 y 9 en verde; la demostración sale con 0 |
+
+## 11. Pruebas de D18.9 (`v1.0.1`)
+
+| Nivel | Qué | Resultado |
+|-------|-----|-----------|
+| Unitarias (`test_spec.py`, `AdmissionTest`) | Carácter nulo en argumento, entorno, entrada y salida; entradas `a` y `a/b`; salida `x` de una dependencia y entrada `x/y`; rutas vecinas `a/b`, `a/c` y `ab`; lectura sin las reglas de admisión | Rechazados con todos sus errores; las vecinas pasan; lo ya aceptado se lee |
+| Unitarias (`test_store.py`) | El diario devuelve un trabajo aceptado antes de una regla más estricta | Lo devuelve igual |
+| Unitarias (`test_sandbox.py`) | Nombre de programa de 300 caracteres; un fichero ejecutable que no es un programa; `EAGAIN` al lanzar | 127 y 126 como fallo de la tarea; `EAGAIN` sigue saliendo como fallo del trabajador |
+| Contra el clúster, con el diario de esta máquina | El coordinador nuevo arranca repitiendo un diario con trabajos que las reglas nuevas rechazarían | Arranca; `status` sirve esos trabajos |
+| Contra el clúster, los casos de D18.9 | Los mismos envíos que gastaban cuatro intentos `WORKER` | Nulos y rutas anidadas: 4 al enviar, con el campo y la ruta. Programa de 300 caracteres: un único intento, `TASK`, código 127 |
+| Suites, con la imagen reconstruida | Unitarias como root, integración y `scripts/demo.py` | 420, 55, 37 y 9 en verde; la demostración sale con 0 |

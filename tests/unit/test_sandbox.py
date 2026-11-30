@@ -1,11 +1,13 @@
 """The sandbox of plan/07, D07.15 and D07.16. Linux only."""
 
+import errno
 import os
 import shutil
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 if sys.platform != "linux":
     raise unittest.SkipTest("the sandbox needs Linux process groups")
@@ -100,6 +102,32 @@ class SandboxTest(WorkspaceTestCase):
 
         self.assertEqual(127, outcome.exit_code)
         self.assertIn("no-such-program", outcome.output)
+
+    def test_a_program_name_too_long_to_look_up_is_a_task_failure(self):
+        # ENAMETOOLONG, not ENOENT: the job's fault all the same (D18.9).
+        outcome = sandbox.run(("x" * 300,), {}, 5, self.workspace)
+
+        self.assertEqual(127, outcome.exit_code)
+        self.assertIn("cannot run", outcome.output)
+
+    def test_a_file_that_is_not_a_program_is_a_task_failure(self):
+        notes = os.path.join(self.workspace, "notes")
+        with open(notes, "w") as handle:
+            handle.write("not a program\n")
+        os.chmod(notes, 0o755)  # runnable by its mode, not by its content
+
+        outcome = sandbox.run(("./notes",), {}, 5, self.workspace)
+
+        self.assertEqual(126, outcome.exit_code)
+        self.assertIn("cannot run", outcome.output)
+
+    def test_a_worker_out_of_processes_is_not_the_task_fault(self):
+        # Retrying elsewhere may succeed: it must reach the coordinator as the
+        # worker's failure, so it is raised, not returned (D18.9).
+        busy = OSError(errno.EAGAIN, "Resource temporarily unavailable")
+        with mock.patch.object(sandbox.subprocess, "Popen", side_effect=busy):
+            with self.assertRaises(OSError):
+                sandbox.run(("true",), {}, 5, self.workspace)
 
     def test_the_output_can_go_to_a_file_the_caller_keeps(self):
         # What the executor needs to follow it while the command runs (D15.3).

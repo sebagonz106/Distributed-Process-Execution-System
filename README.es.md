@@ -192,7 +192,7 @@ la inyección de fallos y la resolución de problemas.
 
 | Nivel | Pruebas | Qué cubre | Dónde corre |
 |---|---:|---|---|
-| Unitarias | 412 | Módulos puros, pasarela, cliente, almacenes, espacio aislado y ejecutor | En el anfitrión, y como root en el contenedor |
+| Unitarias | 420 | Módulos puros, pasarela, cliente, almacenes, espacio aislado y ejecutor | En el anfitrión, y como root en el contenedor |
 | Integración | 55 | Coordinador y almacenes sobre un Ray local con un ejecutor sustituto | Nodo de control |
 | Extremo a extremo | 37 | Cortes funcionales C0 a C7 y el reinicio del coordinador, con fallos inyectados | Nodo de control, contra el clúster |
 | Desde el anfitrión | 9 | Un contenedor trabajador matado de verdad; un trabajo seguido por los logs | Anfitrión, con la CLI de Docker |

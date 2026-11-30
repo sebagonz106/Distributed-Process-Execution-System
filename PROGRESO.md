@@ -75,9 +75,12 @@ arquitectónica y el informe con el manual (B):
 de más de 16 MiB o un trabajo de más de 1 MiB salían con el código 3 («cannot
 reach the gateway»), porque la pasarela los rechaza sin leerlos y corta la
 conexión. Ahora el cliente comprueba los dos límites antes de enviar y sale con
-4, con el tamaño y el límite (D18.8).
+4, con el tamaño y el límite (D18.8). Corrige además que un fallo del propio
+trabajo contara como de infraestructura: un carácter nulo, un programa que no
+se puede lanzar o dos rutas que chocan gastaban cuatro intentos `WORKER` hasta
+`ERROR`. Ahora se rechazan al enviarlos o fallan como `TASK` (D18.9).
 
-Pruebas, en verde en Linux: 412 unitarias (357 en Windows), 55 de integración,
+Pruebas, en verde en Linux: 420 unitarias (362 en Windows), 55 de integración,
 37 de extremo a extremo y 9 desde el anfitrión.
 
 Los contratos de `dpes/messages.py` quedaron congelados al cerrar la Fase 1

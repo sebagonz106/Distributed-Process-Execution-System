@@ -64,8 +64,12 @@ class JobSpec:
     tasks: Mapping[str, TaskSpec]
 
 
-def parse_job(document) -> JobSpec:
-    """Validate a decoded JSON document; raise SpecError listing all errors."""
+def parse_job(document, admitting=True) -> JobSpec:
+    """Validate a decoded JSON document; raise SpecError listing all errors.
+
+    `admitting` adds the rules on what may enter from now on. The journal
+    reads back jobs already accepted without them: a stricter rule must not
+    stop the coordinator from replaying them (plan/18, D18.9)."""
     if not isinstance(document, dict):
         raise SpecError(["job: must be a JSON object"])
     errors = [f"{key}: unknown field" for key in document.keys() - _JOB_FIELDS]
@@ -89,6 +93,8 @@ def parse_job(document) -> JobSpec:
             errors.append(f"tasks.{name}.needs: unknown task {unknown!r}")
     for name, task in tasks.items():
         errors.extend(_clashes(name, task, tasks))
+        if admitting:
+            errors.extend(_unrunnable(name, task, tasks))
     cycle = find_cycle({name: task.needs for name, task in tasks.items()})
     if cycle:
         errors.append(f"tasks: dependency cycle {' -> '.join(cycle)}")
@@ -268,6 +274,30 @@ def _clashes(name, task, tasks):
                     f"{source[path]} and {need!r}"
                 )
             source.setdefault(path, repr(need))
+    return errors
+
+
+def _unrunnable(name, task, tasks):
+    """What would fail on the worker as if the worker had failed (D18.9)."""
+    errors = [
+        f"tasks.{name}.{field}: a NUL character cannot reach a process"
+        for field, values in (("command", task.command),
+                              ("env", task.env.values()),
+                              ("inputs", task.inputs),
+                              ("outputs", task.outputs))
+        if any("\0" in value for value in values)
+    ]
+    arriving = {path: "its own inputs" for path in task.inputs}
+    for need in task.needs:
+        for path in tasks[need].outputs if need in tasks else ():
+            arriving.setdefault(path, repr(need))
+    for inner in sorted(arriving):
+        for outer in map(str, PurePosixPath(inner).parents):
+            if outer in arriving:  # a file that would have to be a folder
+                errors.append(
+                    f"tasks.{name}: {inner!r} from {arriving[inner]} would "
+                    f"sit inside {outer!r} from {arriving[outer]}"
+                )
     return errors
 
 

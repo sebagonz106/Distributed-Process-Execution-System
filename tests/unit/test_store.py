@@ -401,6 +401,17 @@ class JournalTest(unittest.TestCase):
 
         self.assertIsNone(key)
 
+    def test_a_job_accepted_before_a_stricter_rule_is_still_read(self):
+        # Admission rules decide what enters from now on (plan/18, D18.9):
+        # a journal holding an older job must still let the coordinator start.
+        old = parse_job({"tasks": {"t": {"command": ["echo", "a\0b"]}}},
+                        admitting=False)
+        self.journal.append("job-1", "accepted", old, None)
+
+        ((_, _, (spec, _), _),) = self.open().events()
+
+        self.assertEqual(old, spec)
+
     def test_calls_keep_their_order_across_jobs_and_reopening(self):
         for job_id, eid in (("job-1", "a"), ("job-2", "b"), ("job-1", "c")):
             self.journal.append(job_id, "running", eid)

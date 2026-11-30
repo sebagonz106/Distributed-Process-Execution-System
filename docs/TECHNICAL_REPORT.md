@@ -244,7 +244,7 @@ Coordinator state = function of calls to its state machine. Journal in `/var/lib
 | Requirements Met | **9 of 9** (R1–R9 all fulfilled) |
 | Requirements Pending | **None** — R5 closed at C4, R9 closed at C7 |
 | Python Code | 15 modules, ~3,600 lines |
-| Total Tests | **513** (412 unit, 55 integration, 37 end-to-end, 9 host) |
+| Total Tests | **521** (420 unit, 55 integration, 37 end-to-end, 9 host) |
 | CI Status | Green on GitHub (run 46775176933, `4aa3e0a`), clean-clone demonstration and image publishing included |
 | Verified Outside CI | Ubuntu 24.04 workstation: every suite plus a manual demonstration ([plan/18](../plan/18-fase-8-verificacion-y-entrega.md)) |
 | Schedule Advance | 7 phases planned Nov 16–28 → closed Nov 15–27 |
@@ -332,7 +332,7 @@ Six pure modules test on Windows without cluster. HTTP API: `POST /jobs` (option
 
 | Level | Tests | Scope | Execution |
 |-------|-------|-------|-----------|
-| **Unit** | 412 on Linux (357 on Windows, where sandbox and executor tests are skipped; 2 more need root) | spec, dag, failures, scheduler, hashing, messages, store, cas, gateway, cli, log, logstore, sandbox, executor | `python3 -m unittest discover -s tests/unit`; as root inside the container in CI |
+| **Unit** | 420 on Linux (362 on Windows, where sandbox and executor tests are skipped; 2 more need root) | spec, dag, failures, scheduler, hashing, messages, store, cas, gateway, cli, log, logstore, sandbox, executor | `python3 -m unittest discover -s tests/unit`; as root inside the container in CI |
 | **Integration** | 55 | Coordinator + test executor + stores on local Ray: cache, recovery, deadlines, log store | `docker compose exec -T head python -m unittest discover -s tests/integration` |
 | **End-to-End (Cuts)** | 37 | C0–C7 and the coordinator restart (C8, part F7.7) via the real gateway | `docker compose exec -T head python -m unittest discover -s tests/e2e` |
 | **Host (Real Docker)** | 9 | Real worker kill, log trace of a job | `python3 -m unittest discover -s tests/host` |
@@ -459,7 +459,7 @@ A new GHCR package is private until its owner makes it public in the package set
 
 **Path Rules:** Relative, canonical (no `..`, no `\\`, no duplicate slashes), ≤255 chars.
 
-**Rejection:** an invalid job is refused whole with `400` and every error found, not only the first. A job that no live node can run (for example, a capability nobody declares) or whose inputs were never uploaded is refused the same way, before anything starts.
+**Rejection:** an invalid job is refused whole with `400` and every error found, not only the first. A job that no live node can run (for example, a capability nobody declares) or whose inputs were never uploaded is refused the same way, before anything starts. So is a job that would fail on the worker as if the worker had failed: a NUL character in an argument, an environment value or a path, or a path that would have to sit inside another (inputs `a` and `a/b`, or a dependency's output `x` and an input `x/y`) (D18.9). A program the job names that cannot run is the task's failure: exit code `127` when it is not found, `126` when it cannot be executed.
 
 ## 4.4 CLI Commands
 
@@ -732,7 +732,7 @@ python3 -m unittest discover -s tests/host
 | **Exit Codes** | A/B | Codes 0–2 only describe a job's outcome; every client failure has its own (D18.3) | ✅ Done |
 | **README** | A/B | Project summary and quick start: `README.md` in English, `README.es.md` in Spanish, each linked from the other's first line (D18.6) | ✅ Done |
 | **Version Tag** | A/B | `v1.0.0`, an annotated tag on the commit that closes Phase 8 and holds the final documentation; its CI run publishes the image (D18.2, D18.7) | ✅ Done |
-| **v1.0.1** | A/B | The client checks the size limits before sending: an oversized input or job exits `4` with its size, instead of `3` after a cut connection (D18.8) | ✅ Done |
+| **v1.0.1** | A/B | The client checks the size limits before sending: an oversized input or job exits `4` with its size, instead of `3` after a cut connection (D18.8). A job's own fault never counts as the infrastructure's: what cannot reach a process is refused on arrival, and a program that cannot run fails as `TASK` (D18.9) | ✅ Done |
 
 ### 5.1.2 Completion Criteria (Cut C8)
 
@@ -825,7 +825,7 @@ Distributed-Process-Execution-System/
 │   ├── logstore.py          # Task logs: numbered fragments per attempt
 │   └── log.py               # Operational log format
 ├── tests/
-│   ├── unit/                # 412 (357 on Windows)
+│   ├── unit/                # 420 (362 on Windows)
 │   ├── integration/         # 55 with local Ray
 │   ├── e2e/                 # 37: cuts C0–C7 + coordinator restart
 │   └── host/                # 9 real Docker tests (worker kill, log trace)
@@ -874,6 +874,7 @@ Distributed-Process-Execution-System/
 | D18.6 | plan/18 | README in English, with its Spanish version linked |
 | D18.7 | plan/18 | Delivered version: annotated tag `v1.0.0` |
 | D18.8 | plan/18 | The client checks the size limits before sending (`v1.0.1`) |
+| D18.9 | plan/18 | A job's own fault never counts as the infrastructure's (`v1.0.1`) |
 
 ## 7.3 Glossary
 

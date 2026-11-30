@@ -4,6 +4,7 @@ What is isolated and how: plan/07, D07.15 and D07.16.
 """
 
 import contextlib
+import errno
 import os
 import signal
 import subprocess
@@ -15,6 +16,13 @@ OUTPUT_LIMIT = 64 * 1024  # bytes of output kept (plan/07, D07.14)
 _POLL_S = 0.1  # how often the wait looks at the deadline and the capture
 _BASE_ENV = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
 _FIRST_UID = 100_000
+# Exit code of a program the job named that cannot run, as a shell gives it:
+# 127 when it is not found, 126 when it is found but cannot be executed.
+_CANNOT_RUN = {
+    **dict.fromkeys((errno.ENOENT, errno.ENOTDIR, errno.ENAMETOOLONG), 127),
+    **dict.fromkeys((errno.EACCES, errno.EPERM, errno.ENOEXEC, errno.EISDIR,
+                     errno.ELOOP), 126),
+}
 
 
 @dataclass(frozen=True)
@@ -63,9 +71,13 @@ def run(command, env, timeout_s, workspace, sink=None,
                 start_new_session=True,  # its own process group, killed below
                 **identity,
             )
-        except (FileNotFoundError, PermissionError) as error:
-            # The job named a program that cannot run: its fault, like a shell.
-            code = 127 if isinstance(error, FileNotFoundError) else 126
+        except OSError as error:
+            # The job named a program that cannot run: its fault, as in a
+            # shell. Any other errno, such as running out of processes or
+            # files, is the worker's and goes on as such (plan/18, D18.9).
+            code = _CANNOT_RUN.get(error.errno)
+            if code is None:
+                raise
             reason = f"cannot run {command[0]!r}: {error.strerror}\n"
             return Outcome(code, False, reason)
         try:

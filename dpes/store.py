@@ -205,7 +205,8 @@ class Journal:
 _CALLS = {
     "accepted": (
         lambda spec, key: {"spec": dataclasses.asdict(spec), "key": key},
-        lambda data: (parse_job(data["spec"]), data["key"]),
+        # Accepted already: read back without the admission rules (D18.9).
+        lambda data: (parse_job(data["spec"], admitting=False), data["key"]),
     ),
     "running": (
         lambda execution_id: {"execution_id": execution_id},

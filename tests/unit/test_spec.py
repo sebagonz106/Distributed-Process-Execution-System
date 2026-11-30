@@ -222,6 +222,43 @@ class InputsOutputsTest(SpecTestCase):
         )
 
 
+class AdmissionTest(SpecTestCase):
+    """What could not reach a process is refused on arrival (plan/18, D18.9)."""
+
+    def test_a_nul_character_cannot_reach_a_process(self):
+        cases = ((job(command=["echo", "a\0b"]), "tasks.hello.command"),
+                 (job(env={"A": "x\0y"}), "tasks.hello.env"),
+                 (job(inputs={"a\0b": D}), "tasks.hello.inputs"),
+                 (job(outputs=["a\0b"]), "tasks.hello.outputs"))
+        for document, field in cases:
+            with self.subTest(field=field):
+                self.assertRejected(document, field, "NUL")
+
+    def test_a_path_cannot_sit_inside_another_that_reaches_the_workspace(self):
+        self.assertRejected(job(inputs={"a": D, "a/b": D}),
+                            "tasks.hello", "'a/b'", "'a'")
+        made = {"command": ["true"], "outputs": ["x"]}
+        self.assertRejected(
+            {"tasks": {"a": made,
+                       "b": {"command": ["true"], "needs": ["a"],
+                             "inputs": {"x/y": D}}}},
+            "tasks.b", "'x/y'", "'x'",
+        )
+
+    def test_paths_side_by_side_are_fine(self):
+        task = parse_job(job(inputs={"a/b": D, "a/c": D, "ab": D})).tasks
+        self.assertEqual({"a/b", "a/c", "ab"}, set(task["hello"].inputs))
+
+    def test_what_was_accepted_before_these_rules_is_still_read(self):
+        # The journal replays jobs admitted under older rules (D14.1).
+        document = job(command=["echo", "a\0b"], inputs={"a": D, "a/b": D})
+        self.assertRejected(document, "NUL", "'a/b'")
+
+        task = parse_job(document, admitting=False).tasks["hello"]
+
+        self.assertEqual(("echo", "a\0b"), task.command)
+
+
 class RetriesTest(SpecTestCase):
     def test_the_default_budgets_apply_when_none_is_declared(self):
         retries = parse_job(job()).tasks["hello"].retries

@@ -61,7 +61,8 @@
   identificador. Al repetir las llamadas salen los mismos números en el mismo
   orden, y el historial queda idéntico, `retry_in_s` incluido. La
   especificación se guarda como el documento JSON que acepta `parse_job`, y se
-  vuelve a validar al leerla.
+  vuelve a validar al leerla, sin las reglas de admisión, que solo deciden lo
+  que entra a partir de ahora (D18.9).
 - **Consecuencia:** al arrancar se repite el diario entero, también el de los
   trabajos terminados. El coste crece con el diario, porque no se compacta. Con
   muchos trabajos habría que guardar la vista final de los terminados; queda
