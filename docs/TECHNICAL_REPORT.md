@@ -244,7 +244,7 @@ Coordinator state = function of calls to its state machine. Journal in `/var/lib
 | Requirements Met | **9 of 9** (R1–R9 all fulfilled) |
 | Requirements Pending | **None** — R5 closed at C4, R9 closed at C7 |
 | Python Code | 15 modules, ~3,600 lines |
-| Total Tests | **521** (420 unit, 55 integration, 37 end-to-end, 9 host) |
+| Total Tests | **526** (425 unit, 55 integration, 37 end-to-end, 9 host) |
 | CI Status | Green on GitHub (run 46775176933, `4aa3e0a`), clean-clone demonstration and image publishing included |
 | Verified Outside CI | Ubuntu 24.04 workstation: every suite plus a manual demonstration ([plan/18](../plan/18-fase-8-verificacion-y-entrega.md)) |
 | Schedule Advance | 7 phases planned Nov 16–28 → closed Nov 15–27 |
@@ -332,7 +332,7 @@ Six pure modules test on Windows without cluster. HTTP API: `POST /jobs` (option
 
 | Level | Tests | Scope | Execution |
 |-------|-------|-------|-----------|
-| **Unit** | 420 on Linux (362 on Windows, where sandbox and executor tests are skipped; 2 more need root) | spec, dag, failures, scheduler, hashing, messages, store, cas, gateway, cli, log, logstore, sandbox, executor | `python3 -m unittest discover -s tests/unit`; as root inside the container in CI |
+| **Unit** | 425 on Linux (367 on Windows, where sandbox and executor tests are skipped; 2 more need root) | spec, dag, failures, scheduler, hashing, messages, store, cas, gateway, cli, log, logstore, sandbox, executor | `python3 -m unittest discover -s tests/unit`; as root inside the container in CI |
 | **Integration** | 55 | Coordinator + test executor + stores on local Ray: cache, recovery, deadlines, log store | `docker compose exec -T head python -m unittest discover -s tests/integration` |
 | **End-to-End (Cuts)** | 37 | C0–C7 and the coordinator restart (C8, part F7.7) via the real gateway | `docker compose exec -T head python -m unittest discover -s tests/e2e` |
 | **Host (Real Docker)** | 9 | Real worker kill, log trace of a job | `python3 -m unittest discover -s tests/host` |
@@ -496,11 +496,11 @@ python3 -m dpes.cli cache-stats <job_id>
 | `1` | The job ended `FAILED`: a task failed | `wait` | Fix the code; retrying does not help |
 | `2` | The job ended `ERROR`: the infrastructure failed and the retries ran out | `wait` | Resubmit the job |
 | `3` | No answer: gateway unreachable, timeout, or a `5xx` (including a `503` after the client's own retries) | All commands | Try again later |
-| `4` | Request refused: a `4xx` other than `404` (invalid job, cycle, resource no node has, reused idempotency key, bad parameters, body too large). An input over 16 MiB or a job over 1 MiB is refused by the client itself, before sending | All commands | Fix the request |
-| `5` | Not found: `404` (unknown job, task or blob, or a task that has not run yet) | All commands | Check the id |
+| `4` | Request refused: a `4xx` other than `404` (invalid job, cycle, resource no node has, reused idempotency key, bad parameters, body too large). An input over 16 MiB, a job over 1 MiB, or an input path that is not relative and inside the job's folder is refused by the client itself, before reading or sending anything | All commands | Fix the request |
+| `5` | Not found: `404` (unknown job, task or blob, or a task that has not run yet); for `artifacts`, also a task that did not succeed, whose artifacts do not exist | All commands | Check the id |
 | `6` | Local error: job file missing or not valid JSON, unreadable input, destination folder that cannot be written | `submit`, `artifacts` | Fix the local files |
 | `7` | Invalid answer: an artifact that does not match its digest, or whose path leaves the destination folder (S3) | `artifacts` | Download again; if it repeats, distrust the store |
-| `64` | Usage error: missing or malformed arguments (`EX_USAGE`, `sysexits.h`) | All commands | Fix the invocation |
+| `64` | Usage error: missing or malformed arguments, such as an `--interval` that is not a finite number of seconds from zero (`EX_USAGE`, `sysexits.h`) | All commands | Fix the invocation |
 | `130` | Interrupted with `Ctrl+C` (128 + SIGINT) | All commands | — |
 
 **Notes:**
@@ -732,7 +732,7 @@ python3 -m unittest discover -s tests/host
 | **Exit Codes** | A/B | Codes 0–2 only describe a job's outcome; every client failure has its own (D18.3) | ✅ Done |
 | **README** | A/B | Project summary and quick start: `README.md` in English, `README.es.md` in Spanish, each linked from the other's first line (D18.6) | ✅ Done |
 | **Version Tag** | A/B | `v1.0.0`, an annotated tag on the commit that closes Phase 8 and holds the final documentation; its CI run publishes the image (D18.2, D18.7) | ✅ Done |
-| **v1.0.1** | A/B | The client checks the size limits before sending: an oversized input or job exits `4` with its size, instead of `3` after a cut connection (D18.8). A job's own fault never counts as the infrastructure's: what cannot reach a process is refused on arrival, and a program that cannot run fails as `TASK` (D18.9) | ✅ Done |
+| **v1.0.1** | A/B | The client checks the size limits before sending: an oversized input or job exits `4` with its size, instead of `3` after a cut connection (D18.8). A job's own fault never counts as the infrastructure's: what cannot reach a process is refused on arrival, and a program that cannot run fails as `TASK` (D18.9). The client never reads a file outside the job's folder, and exits with the code its failure calls for (D18.10) | ✅ Done |
 
 ### 5.1.2 Completion Criteria (Cut C8)
 
@@ -825,7 +825,7 @@ Distributed-Process-Execution-System/
 │   ├── logstore.py          # Task logs: numbered fragments per attempt
 │   └── log.py               # Operational log format
 ├── tests/
-│   ├── unit/                # 420 (362 on Windows)
+│   ├── unit/                # 425 (367 on Windows)
 │   ├── integration/         # 55 with local Ray
 │   ├── e2e/                 # 37: cuts C0–C7 + coordinator restart
 │   └── host/                # 9 real Docker tests (worker kill, log trace)
@@ -875,6 +875,7 @@ Distributed-Process-Execution-System/
 | D18.7 | plan/18 | Delivered version: annotated tag `v1.0.0` |
 | D18.8 | plan/18 | The client checks the size limits before sending (`v1.0.1`) |
 | D18.9 | plan/18 | A job's own fault never counts as the infrastructure's (`v1.0.1`) |
+| D18.10 | plan/18 | The client neither reads too much nor exits with a code that is not its own (`v1.0.1`) |
 
 ## 7.3 Glossary
 

@@ -814,6 +814,31 @@ class CliTest(ServerTestCase):
         self.assertEqual([], self.coordinator.submitted)
         slept.assert_not_called()  # refused: nothing to try again
 
+    def test_an_input_outside_the_jobs_folder_is_refused_unread(self):
+        path = self.write_job({"tasks": {}})
+        folder = os.path.basename(os.path.dirname(path))
+        # Both lead to a file that exists: a client that read it would send it.
+        for outside in (os.path.abspath(path), f"../{folder}/job.json"):
+            with self.subTest(input=outside):
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump({"tasks": {"t": {"command": ["true"],
+                                               "inputs": [outside]}}}, handle)
+
+                code, _, err = self.run_cli("submit", path)
+
+                self.assertEqual(cli.EXIT_REFUSED, code, err)
+                self.assertIn(repr(outside), err)
+                self.assertEqual({}, self.coordinator.blobs)
+
+    def test_an_input_path_with_a_nul_character_is_refused_unread(self):
+        path = self.write_job({"tasks": {"t": {"command": ["true"],
+                                                 "inputs": ["a\0b"]}}})
+
+        code, _, err = self.run_cli("submit", path)
+
+        self.assertEqual(cli.EXIT_REFUSED, code, err)
+        self.assertTrue(err.startswith("dpes: "), err)  # a line, no traceback
+
     def test_a_listed_input_that_does_not_exist_is_a_local_error(self):
         path = self.write_job({"tasks": {"t": {"command": ["true"],
                                                  "inputs": ["absent.c"]}}})

@@ -25,6 +25,7 @@
 | Versión etiquetada | D18.7 |
 | Un envío demasiado grande sale con su código (`v1.0.1`) | D18.8 |
 | Un fallo del trabajo nunca cuenta como de infraestructura (`v1.0.1`) | D18.9 |
+| El cliente no lee de más ni sale con un código que no le toca (`v1.0.1`) | D18.10 |
 
 ## 2. Decisiones
 
@@ -344,6 +345,39 @@
   ese tipo que ya estén en un diario se siguen leyendo, y sus intentos en vuelo
   vuelven a fallar como antes.
 
+### D18.10 — El cliente no lee de más ni sale con un código que no le toca (`v1.0.1`)
+
+- **Contexto:** en la misma revisión de bordes, el cliente se salía de la
+  tabla de D15.7 en cuatro casos, y en uno leía lo que no debía:
+
+  | Caso | Visto | Esperado |
+  |------|-------|----------|
+  | Entrada con un carácter nulo en su ruta | Traza de Python, código 1 | 4, sin traza |
+  | Entrada `../fuera.txt` o una ruta absoluta | 4, pero el cliente ya había leído y subido un fichero de fuera de la carpeta del trabajo | 4, sin leer nada |
+  | `wait --interval -1`, `nan` o `inf` | Traza de Python, código 1 | 64, uso incorrecto |
+  | `artifacts` de una tarea que no terminó bien (`RUNNING`, `FAILED`…) | 0, sin descargar nada ni avisar | 5, diciendo en qué estado está |
+- **Opciones:**
+  - para las rutas: (a) que el cliente valide cada entrada antes de leerla, o
+    (b) dejarlo en manos de la pasarela, que la rechaza después de que el
+    cliente la haya subido;
+  - para `artifacts`: (c) devolver 5 si la tarea no terminó bien, o (d) seguir
+    con 0 y avisar por la salida de error.
+- **Decisión:** (a) y (c). El cliente comprueba cada entrada con la misma regla
+  de rutas que la pasarela (`is_workspace_path`), más el carácter nulo, antes
+  de abrirla, y lista todas las inválidas a la vez: código 4, sin leer ni
+  enviar nada. `--interval` admite solo segundos finitos y no negativos, y lo
+  demás es un error de uso. `artifacts` de una tarea en un estado distinto de
+  `SUCCEEDED` sale con 5 y nombra el estado; una tarea que terminó bien sin
+  salidas declaradas sigue saliendo con 0.
+- **Porqué:** (b) ya era lo que pasaba: el rechazo llegaba tarde, después de
+  leer un fichero que el trabajo no tenía por qué tocar. Una ruta de entrada es
+  a la vez una ruta local y una del espacio de trabajo, así que la regla que
+  protege al trabajador también protege al cliente. (d) deja a un script sin
+  forma de saber que no descargó nada: los artefactos que pide no existen, y
+  eso es un «no encontrado».
+- **Consecuencias:** cambia `dpes/cli.py`, y D15.7 recoge los casos nuevos en
+  los códigos 4, 5 y 64.
+
 ## 3. Verificación en Linux
 
 Hasta ahora, lo que necesita Ray solo se había probado en la CI y en Docker
@@ -527,3 +561,12 @@ motivo de D18.5 para publicar la imagen probada en vez de reconstruirla.
 | Contra el clúster, con el diario de esta máquina | El coordinador nuevo arranca repitiendo un diario con trabajos que las reglas nuevas rechazarían | Arranca; `status` sirve esos trabajos |
 | Contra el clúster, los casos de D18.9 | Los mismos envíos que gastaban cuatro intentos `WORKER` | Nulos y rutas anidadas: 4 al enviar, con el campo y la ruta. Programa de 300 caracteres: un único intento, `TASK`, código 127 |
 | Suites, con la imagen reconstruida | Unitarias como root, integración y `scripts/demo.py` | 420, 55, 37 y 9 en verde; la demostración sale con 0 |
+
+## 12. Pruebas de D18.10 (`v1.0.1`)
+
+| Nivel | Qué | Resultado |
+|-------|-----|-----------|
+| Unitarias, contra la pasarela real en proceso (`test_gateway.py`, `CliTest`) | Entrada por ruta absoluta y por `../`, ambas hacia un fichero que existe; entrada con un carácter nulo | 4, sin que el almacén reciba nada y sin traza |
+| Unitarias (`test_cli.py`, `ExitCodesTest`) | `artifacts` en `PENDING`, `RUNNING`, `FAILED`, `ERROR` y `SKIPPED`; tarea que terminó bien sin salidas; `--interval` de `-1`, `nan`, `inf` y `abc` | 5 nombrando el estado; 0; 64 sin hacer ninguna petición |
+| Contra el clúster, con el cliente | Las sondas de la revisión: `artifacts` en `RUNNING` y en `FAILED`; `wait --interval -1`; entradas `../fuera.txt` y con un carácter nulo | 5 y 5; 64; 4 y 4, sin leer el fichero de fuera. Al terminar la tarea, `artifacts` descarga su salida con 0 |
+| Suites, con la imagen reconstruida | Unitarias como root, integración y `scripts/demo.py` | 425, 55, 37 y 9 en verde; la demostración sale con 0 |

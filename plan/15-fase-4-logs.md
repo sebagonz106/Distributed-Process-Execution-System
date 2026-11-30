@@ -340,11 +340,11 @@ py -m dpes.cli logs <job_id> <task> -o 5000 -f
 | 1 | El trabajo terminó `FAILED`: falló una tarea | `wait` | Corregir el código; reintentar no sirve |
 | 2 | El trabajo terminó `ERROR`: falló la infraestructura y se agotaron los reintentos | `wait` | Reenviar el trabajo |
 | 3 | Sin respuesta: pasarela inalcanzable, tiempo agotado o `5xx`, `503` incluido tras los reintentos del cliente (D14.5) | todos | Reintentar más tarde |
-| 4 | Petición rechazada: `4xx` salvo `404` (trabajo inválido, ciclo, recurso que ningún nodo tiene, clave de idempotencia reutilizada, parámetros malos, cuerpo demasiado grande; el cliente comprueba los dos límites de tamaño antes de enviar) | todos | Corregir la petición |
-| 5 | No encontrado: `404` (trabajo, tarea o blob desconocidos, o tarea que aún no ha corrido) | todos | Revisar el identificador |
+| 4 | Petición rechazada: `4xx` salvo `404` (trabajo inválido, ciclo, recurso que ningún nodo tiene, clave de idempotencia reutilizada, parámetros malos, cuerpo demasiado grande; el cliente comprueba los dos límites de tamaño y las rutas de entrada antes de enviar o leer nada) | todos | Corregir la petición |
+| 5 | No encontrado: `404` (trabajo, tarea o blob desconocidos, o tarea que aún no ha corrido); en `artifacts`, también una tarea que no terminó bien, cuyos artefactos no existen | todos | Revisar el identificador |
 | 6 | Error local: fichero del trabajo ausente o con JSON inválido, entrada ilegible, carpeta de destino donde no se puede escribir | `submit`, `artifacts` | Arreglar los ficheros locales |
 | 7 | Respuesta inválida: un artefacto que no coincide con su digest o cuya ruta sale de la carpeta de destino (S3) | `artifacts` | Volver a descargar; si se repite, desconfiar del almacén |
-| 64 | Uso incorrecto: argumentos que faltan o están mal (`EX_USAGE`, `sysexits.h`) | todos | Corregir la invocación |
+| 64 | Uso incorrecto: argumentos que faltan o están mal, como un `--interval` que no es un número finito de segundos desde cero (`EX_USAGE`, `sysexits.h`) | todos | Corregir la invocación |
 | 130 | Interrumpido con Ctrl+C (128 + SIGINT); dejar de seguir un log con `logs -f` sale con 0 | todos | — |
 
 0, 1 y 2 son solo resultados de un trabajo, así que ningún fallo del cliente se

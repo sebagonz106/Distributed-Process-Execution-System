@@ -260,7 +260,7 @@ class ExitCodesTest(unittest.TestCase):
         return handle.name
 
     def outputs_view(self, outputs):
-        return {"tasks": {"t": {"outputs": outputs}}}
+        return {"tasks": {"t": {"state": "SUCCEEDED", "outputs": outputs}}}
 
     # --- 404 -> 5, never a job's outcome ---
     def test_status_404_exit5(self):
@@ -284,6 +284,20 @@ class ExitCodesTest(unittest.TestCase):
         code, err = self.run_main("artifacts", "job1", "no-such-task", "/tmp")
         self.assertEqual(cli.EXIT_NOT_FOUND, code)
         self.assertIn("no-such-task", err)
+
+    def test_artifacts_of_a_task_that_did_not_succeed_exit5(self):
+        # Its artifacts do not exist: saying 0 would hide that (D18.10).
+        for state in ("PENDING", "RUNNING", "FAILED", "ERROR", "SKIPPED"):
+            with self.subTest(state=state):
+                self._mock_call({"tasks": {"t": {"state": state,
+                                                 "outputs": {}}}})
+                code, err = self.run_main("artifacts", "job1", "t", "/tmp")
+                self.assertEqual(cli.EXIT_NOT_FOUND, code)
+                self.assertIn(state, err)
+
+    def test_artifacts_of_a_task_with_no_outputs_exit0(self):
+        self._mock_call(self.outputs_view({}))
+        self.assertEqual(0, self.run_main("artifacts", "job1", "t", "/tmp")[0])
 
     def test_cache_stats_404_exit5(self):
         self._mock_open(RequestFailed("not found", status=404))
@@ -373,6 +387,16 @@ class ExitCodesTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as caught:
                 cli.main(["wait"])
         self.assertEqual(cli.EXIT_USAGE, caught.exception.code)
+
+    def test_an_interval_that_is_not_a_time_is_a_usage_error(self):
+        self._mock_open(AssertionError("no request is due"))
+        for interval in ("-1", "nan", "inf", "abc"):
+            with self.subTest(interval=interval):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as caught:
+                        cli.main(["--url", self.base, "wait", "j",
+                                  "--interval", interval])
+                self.assertEqual(cli.EXIT_USAGE, caught.exception.code)
 
     def test_help_is_not_a_usage_error(self):
         with contextlib.redirect_stdout(io.StringIO()):

@@ -12,6 +12,7 @@ import argparse
 import codecs
 import contextlib
 import json
+import math
 import os
 import sys
 import time
@@ -87,7 +88,7 @@ def main(argv=None) -> int:
     commands.add_parser("cache-stats").add_argument("job_id")
     wait = commands.add_parser("wait")
     wait.add_argument("job_id")
-    wait.add_argument("--interval", type=float, default=1.0)
+    wait.add_argument("--interval", type=_seconds, default=1.0)
     artifacts = commands.add_parser("artifacts")
     artifacts.add_argument("job_id")
     artifacts.add_argument("task")
@@ -141,6 +142,18 @@ def main(argv=None) -> int:
         return _failure_code(error)
 
 
+def _seconds(text):
+    """A finite number of seconds from zero, for `--interval` (D18.10)."""
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan  # refused below, like any other non-time
+    if not (math.isfinite(value) and value >= 0):
+        raise argparse.ArgumentTypeError(
+            f"not a number of seconds from zero: {text!r}")
+    return value
+
+
 @contextlib.contextmanager
 def _local(path):
     """Report a failure on a file of this machine as the client's own."""
@@ -161,12 +174,25 @@ def _submit(base, job_file):
     folder = os.path.dirname(os.path.abspath(job_file))
     # Anything that is not a map of tasks is the gateway's to refuse.
     tasks = document.get("tasks") if isinstance(document, dict) else None
-    for task in tasks.values() if isinstance(tasks, dict) else ():
-        if isinstance(task, dict) and isinstance(task.get("inputs"), list):
-            task["inputs"] = {
-                path: _upload(base, os.path.join(folder, path))
-                for path in task["inputs"]
-            }
+    listed = {
+        name: task["inputs"]
+        for name, task in (tasks.items() if isinstance(tasks, dict) else ())
+        if isinstance(task, dict) and isinstance(task.get("inputs"), list)
+    }
+    # Each input is a local path and a workspace path at once: one the
+    # gateway would refuse is refused before it is read (plan/18, D18.10).
+    unfit = [
+        f"tasks.{name}.inputs: {path!r} is not a relative path inside the "
+        "job's folder"
+        for name, paths in listed.items() for path in paths
+        if not (is_workspace_path(path) and "\0" not in path)
+    ]
+    if unfit:
+        raise RequestFailed("\n".join(unfit), status=400)
+    for name, paths in listed.items():
+        tasks[name]["inputs"] = {
+            path: _upload(base, os.path.join(folder, path)) for path in paths
+        }
     body = json.dumps(document).encode()
     _check_size(job_file, "the job", len(body), MAX_BODY)
     # The same key on every try: if a reply was lost, the gateway answers
@@ -206,6 +232,10 @@ def _download(base, view, task, folder):
     """Fetch every output of `task`, each checked against its digest."""
     if task not in view["tasks"]:
         raise RequestFailed(f"unknown task {task!r}", status=404)
+    state = view["tasks"][task]["state"]
+    if state != "SUCCEEDED":  # its artifacts do not exist (D18.10)
+        raise RequestFailed(f"task {task!r} is {state}: it has no artifacts",
+                            status=404)
     outputs = view["tasks"][task]["outputs"]
     for path, name in outputs.items():
         if not is_workspace_path(path):  # never write outside `folder`

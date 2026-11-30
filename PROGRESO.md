@@ -78,9 +78,13 @@ conexión. Ahora el cliente comprueba los dos límites antes de enviar y sale co
 4, con el tamaño y el límite (D18.8). Corrige además que un fallo del propio
 trabajo contara como de infraestructura: un carácter nulo, un programa que no
 se puede lanzar o dos rutas que chocan gastaban cuatro intentos `WORKER` hasta
-`ERROR`. Ahora se rechazan al enviarlos o fallan como `TASK` (D18.9).
+`ERROR`. Ahora se rechazan al enviarlos o fallan como `TASK` (D18.9). Y el
+cliente ya no lee ficheros de fuera de la carpeta del trabajo, ni sale con una
+traza o con 0 cuando le toca otro código: entradas con rutas inválidas (4),
+`--interval` inválido (64) y `artifacts` de una tarea que no terminó bien (5)
+(D18.10).
 
-Pruebas, en verde en Linux: 420 unitarias (362 en Windows), 55 de integración,
+Pruebas, en verde en Linux: 425 unitarias (367 en Windows), 55 de integración,
 37 de extremo a extremo y 9 desde el anfitrión.
 
 Los contratos de `dpes/messages.py` quedaron congelados al cerrar la Fase 1

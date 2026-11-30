@@ -186,7 +186,8 @@ decisión aprobada requiere una decisión nueva que la sustituya.
   (D18.4), publicación en GHCR de la imagen que probó la CI (D18.5), README
   en inglés con su versión en español (D18.6), la versión `v1.0.0` (D18.7) y
   `v1.0.1`, que comprueba en el cliente los límites de tamaño (D18.8) y no
-  cuenta como de infraestructura un fallo del propio trabajo (D18.9).
+  cuenta como de infraestructura un fallo del propio trabajo (D18.9), y cuyo
+  cliente no lee de más ni sale con un código que no le toca (D18.10).
 - Fuera de `plan/`, en inglés:
   [docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md) (informe técnico y
   manual de uso) y [docs/ARCHITECTURE_COMPARISON.md](docs/ARCHITECTURE_COMPARISON.md)
@@ -275,7 +276,9 @@ etiqueta anotada sobre el commit de cierre (D18.7; evidencia en
 46781695362, que publicó `v1.0.0` y `latest`). `v1.0.1` corrige en el cliente
 los envíos demasiado grandes, que salían con 3 en vez de 4 (D18.8), y rechaza
 al enviarlos, o hace fallar como `TASK`, los trabajos que antes gastaban cuatro
-intentos `WORKER` (D18.9). Hecho: F7.7, el coordinador sobrevive a su reinicio (persona
+intentos `WORKER` (D18.9); el cliente valida las rutas de entrada antes de
+leerlas y respeta la tabla de códigos en `wait` y `artifacts` (D18.10). Hecho:
+F7.7, el coordinador sobrevive a su reinicio (persona
 A, [plan/14](plan/14-fase-8-recuperacion-del-coordinador.md); corte
 `tests/e2e/test_restart.py`); y de Sebastian, la comparación arquitectónica
 (T5), el informe técnico con el manual de uso y los diagramas regenerados.
