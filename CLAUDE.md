@@ -184,7 +184,8 @@ decisión aprobada requiere una decisión nueva que la sustituya.
   final (D18.2), códigos de salida del cliente sin solapes (D18.3; la tabla
   está en D15.7), demostración desde un clon limpio con `scripts/demo.py`
   (D18.4), publicación en GHCR de la imagen que probó la CI (D18.5), README
-  en inglés con su versión en español (D18.6) y la versión `v1.0.0` (D18.7).
+  en inglés con su versión en español (D18.6), la versión `v1.0.0` (D18.7) y
+  `v1.0.1`, que comprueba en el cliente los límites de tamaño (D18.8).
 - Fuera de `plan/`, en inglés:
   [docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md) (informe técnico y
   manual de uso) y [docs/ARCHITECTURE_COMPARISON.md](docs/ARCHITECTURE_COMPARISON.md)
@@ -270,7 +271,8 @@ Fase 8 cerrada el 2026-11-29 con el corte C8 y la versión `v1.0.0`, una
 etiqueta anotada sobre el commit de cierre (D18.7; evidencia en
 [plan/18](plan/18-fase-8-verificacion-y-entrega.md) §9: CI 46775176933 sobre
 `4aa3e0a`; sobre `f82cbc3`, la de `main` 46781607932 y la de la etiqueta
-46781695362, que publicó `v1.0.0` y `latest`). Hecho: F7.7, el coordinador sobrevive a su reinicio (persona
+46781695362, que publicó `v1.0.0` y `latest`). `v1.0.1` corrige en el cliente
+los envíos demasiado grandes, que salían con 3 en vez de 4 (D18.8). Hecho: F7.7, el coordinador sobrevive a su reinicio (persona
 A, [plan/14](plan/14-fase-8-recuperacion-del-coordinador.md); corte
 `tests/e2e/test_restart.py`); y de Sebastian, la comparación arquitectónica
 (T5), el informe técnico con el manual de uso y los diagramas regenerados.

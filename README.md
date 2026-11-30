@@ -186,7 +186,7 @@ troubleshooting.
 
 | Level | Tests | What it covers | Where it runs |
 |---|---:|---|---|
-| Unit | 409 | Pure modules, gateway, client, stores, sandbox and executor | Host, and as root in the container |
+| Unit | 412 | Pure modules, gateway, client, stores, sandbox and executor | Host, and as root in the container |
 | Integration | 55 | Coordinator and stores on a local Ray with a stand-in executor | Control node |
 | End-to-end | 37 | Functional cuts C0 to C7 and the coordinator restart, with injected faults | Control node, against the cluster |
 | Host | 9 | A worker container killed for real; a job traced through the logs | Host, with the Docker CLI |

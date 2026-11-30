@@ -774,6 +774,46 @@ class CliTest(ServerTestCase):
         self.assertEqual({"a.txt": digest(b"hola")},
                          self.coordinator.submitted[0].tasks["t"].inputs)
 
+    def write_input(self, job_path, name, size):
+        with open(os.path.join(os.path.dirname(job_path), name), "wb") as f:
+            f.write(b"x" * size)
+
+    def test_an_input_over_the_blob_limit_is_refused_before_sending(self):
+        # The gateway refuses it on Content-Length and closes the connection
+        # unread, so a client that sent it would see a cut, not the 413.
+        path = self.write_job({"tasks": {"t": {"command": ["true"],
+                                                 "inputs": ["big.bin"]}}})
+        self.write_input(path, "big.bin", MAX_BLOB + 1)
+
+        code, _, err = self.run_cli("submit", path)
+
+        self.assertEqual(cli.EXIT_REFUSED, code, err)
+        self.assertIn("big.bin", err)
+        self.assertEqual(({}, []), (self.coordinator.blobs,
+                                    self.coordinator.submitted))
+
+    def test_an_input_at_the_blob_limit_is_sent(self):
+        path = self.write_job({"tasks": {"t": {"command": ["true"],
+                                                 "inputs": ["big.bin"]}}})
+        self.write_input(path, "big.bin", MAX_BLOB)
+
+        code, _, err = self.run_cli("submit", path)
+
+        self.assertEqual(0, code, err)
+        self.assertEqual(1, len(self.coordinator.submitted))
+
+    def test_a_job_over_the_body_limit_is_refused_before_sending(self):
+        # Large enough not to fit the socket buffers: sent, it would be cut.
+        path = self.write_job({"tasks": {"t": {
+            "command": ["true"], "env": {"BIG": "x" * (20 * MAX_BODY)}}}})
+
+        with mock.patch.object(cli.time, "sleep") as slept:
+            code, _, err = self.run_cli("submit", path)
+
+        self.assertEqual(cli.EXIT_REFUSED, code, err)
+        self.assertEqual([], self.coordinator.submitted)
+        slept.assert_not_called()  # refused: nothing to try again
+
     def test_a_listed_input_that_does_not_exist_is_a_local_error(self):
         path = self.write_job({"tasks": {"t": {"command": ["true"],
                                                  "inputs": ["absent.c"]}}})

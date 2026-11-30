@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-11-28
 - **Estado:** cerrada el 2026-11-29 con el corte C8 (§9) y la versión
-  `v1.0.0` (D18.7)
+  `v1.0.0` (D18.7); `v1.0.1` corrige los envíos demasiado grandes (D18.8, §10)
 - **Quién:** personas A y B (D04.7)
 - **Paso:** Fase 8 de [03-fases-y-dependencias.md](03-fases-y-dependencias.md),
   en la parte que no cubre [14](14-fase-8-recuperacion-del-coordinador.md):
@@ -23,6 +23,7 @@
 | T3: publicación de la imagen | D18.5 |
 | README con lo básico | D18.6 |
 | Versión etiquetada | D18.7 |
+| Un envío demasiado grande sale con su código (`v1.0.1`) | D18.8 |
 
 ## 2. Decisiones
 
@@ -249,6 +250,47 @@
   ejecución sobre `main` (§9); la de la etiqueta repite todas las suites antes
   de publicar `v1.0.0` y `latest`.
 
+### D18.8 — El cliente comprueba los límites de tamaño antes de enviar (`v1.0.1`)
+
+- **Contexto:** la pasarela rechaza con `413` un blob de más de 16 MiB y un
+  trabajo de más de 1 MiB mirando `Content-Length`, antes de leer el cuerpo:
+  los blobs viajan enteros en memoria (D11.5), y leer para descartar gastaría
+  la memoria y la red que el límite protege. El cliente, que sigue enviando,
+  recibe un `Broken pipe` cuando se cierra la conexión y no llega a leer el
+  `413`. Lo trata como falta de respuesta: sale con 3 y «cannot reach the
+  gateway», cuando D15.7 da 4 a un cuerpo demasiado grande, y `submit`
+  reintenta tres veces reenviando el cuerpo. Reproducido contra el clúster:
+
+  | Envío | Código | Mensaje |
+  |-------|:------:|---------|
+  | Entrada de 16 MiB + 1 byte | 3 | `cannot reach the gateway … Broken pipe` |
+  | Entrada de 16 MiB justos | 0 | Aceptada |
+  | Trabajo de 2 MiB | 4 | `HTTP 413: body over 1048576 bytes`: el cuerpo cupo en los búferes del socket |
+  | Trabajo de 20 MiB | 3 | `cannot reach the gateway … Broken pipe` |
+- **Opciones:**
+  - (a) el cliente compara el tamaño con los límites antes de enviar;
+  - (b) la pasarela lee y descarta el cuerpo antes de contestar `413`;
+  - (c) `Expect: 100-continue`, para que la pasarela conteste antes de
+    recibir el cuerpo;
+  - (d) subir los límites o trocear los blobs.
+- **Decisión:** (a). Los límites siguen definidos en la pasarela (`MAX_BLOB` y
+  `MAX_BODY`) y el cliente los importa de ahí, así que no hay una segunda
+  copia que mantener. Una entrada o un trabajo demasiado grandes salen con 4 y
+  un mensaje con su tamaño y el límite, sin enviar nada y sin reintentar.
+- **Porqué:** (b) obliga al cliente a mandar hasta el último byte para nada,
+  justo lo que el límite quiere evitar. (c) no lo implementa `urllib`, y
+  rodearlo exigiría escribir el cliente HTTP a mano. (d) cambia la
+  arquitectura (D11.5) y no es un arreglo. La pasarela sigue siendo la frontera
+  de confianza: la comprobación del cliente es un adelanto, no un sustituto, y
+  un cliente que no la haga sigue recibiendo el `413` o el corte.
+- **Versión:** la interfaz no cambia, porque el código 4 ya era el previsto
+  para un cuerpo demasiado grande, así que es `v1.0.1` (D18.7).
+- **Consecuencias:** el tamaño del trabajo se comprueba después de subir sus
+  entradas, porque el cuerpo lleva sus digests. Un trabajo que no quepa puede
+  dejar subidas entradas que nadie usará; como se guardan por contenido, un
+  reenvío las reutiliza. Importar la pasarela no arrastra Ray al cliente: Ray
+  solo se importa dentro de su `main`.
+
 ## 3. Verificación en Linux
 
 Hasta ahora, lo que necesita Ray solo se había probado en la CI y en Docker
@@ -413,3 +455,11 @@ que publicó `v1.0.0` y `latest`. En GHCR, consultado sin credenciales:
 ejecución de la etiqueta. `main` tiene otro digest aunque sale del mismo
 commit: dos construcciones del mismo código no dan los mismos bytes, que es el
 motivo de D18.5 para publicar la imagen probada en vez de reconstruirla.
+
+## 10. Pruebas de D18.8 (`v1.0.1`)
+
+| Nivel | Qué | Resultado |
+|-------|-----|-----------|
+| Unitarias, contra la pasarela real en proceso (`tests/unit/test_gateway.py`, `CliTest`) | Entrada de 16 MiB + 1 byte; entrada de 16 MiB justos; trabajo de 20 MiB | Antes del arreglo, las dos que se pasan salían con 3 por `Broken pipe`. Ahora salen con 4, sin que la pasarela reciba nada y sin reintentos; la de 16 MiB justos se envía |
+| Contra el clúster, con el cliente | Los cuatro envíos de D18.8 | 16 MiB + 1: 4. 16 MiB: 0. Trabajo de 2 MiB: 4. Trabajo de 20 MiB: 4. Todos con el tamaño y el límite, en menos de medio segundo |
+| Suites, en Ubuntu, con la imagen reconstruida | Unitarias como root, integración y `scripts/demo.py` (ejemplo, extremo a extremo y desde el anfitrión) | 412, 55, 37 y 9 en verde; la demostración sale con 0 |

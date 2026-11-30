@@ -6,7 +6,7 @@
 
 ## Avance
 
-`██████████` **10 de 10** — plan aprobado, 9 de 9 fases cerradas, versión `v1.0.0`
+`██████████` **10 de 10** — plan aprobado, 9 de 9 fases cerradas, versión `v1.0.1`
 
 ## Fases
 
@@ -39,7 +39,7 @@
 | ✅ | Comparación arquitectónica con GitHub Actions, Buildkite, HTCondor y Bazel, T5 ([docs/ARCHITECTURE_COMPARISON.md](docs/ARCHITECTURE_COMPARISON.md)) | B |
 | ✅ | Informe técnico y manual de uso ([docs/TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md)) | B |
 
-## Entregado: `v1.0.0`
+## Entregado: `v1.0.1`
 
 **Versión `v1.0.0`**, una etiqueta anotada sobre el commit que cierra la Fase 8
 con el corte C8 ([plan/18](plan/18-fase-8-verificacion-y-entrega.md) §9,
@@ -71,8 +71,14 @@ arquitectónica y el informe con el manual (B):
 - el README en inglés, con su versión en español enlazada desde la primera
   línea (D18.6).
 
-Pruebas, en verde en la CI y en Linux: 409 unitarias (354 en Windows), 55 de
-integración, 37 de extremo a extremo y 9 desde el anfitrión.
+**`v1.0.1`** corrige un fallo hallado al probar el sistema a mano: una entrada
+de más de 16 MiB o un trabajo de más de 1 MiB salían con el código 3 («cannot
+reach the gateway»), porque la pasarela los rechaza sin leerlos y corta la
+conexión. Ahora el cliente comprueba los dos límites antes de enviar y sale con
+4, con el tamaño y el límite (D18.8).
+
+Pruebas, en verde en Linux: 412 unitarias (357 en Windows), 55 de integración,
+37 de extremo a extremo y 9 desde el anfitrión.
 
 Los contratos de `dpes/messages.py` quedaron congelados al cerrar la Fase 1
 sin que B los revisara; cambiarlos ahora requiere una decisión escrita

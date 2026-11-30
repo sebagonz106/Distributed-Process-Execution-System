@@ -6,7 +6,7 @@
 **Repository:** https://github.com/sebagonz106/Distributed-Process-Execution-System  
 **Branch:** `main`  
 **Report Date:** November 29, 2026  
-**Version:** `v1.0.0` (last green CI run: 46775176933, `4aa3e0a`)
+**Version:** `v1.0.1` (last green CI run: 46781695362, on the `v1.0.0` tag)
 
 ---
 
@@ -244,7 +244,7 @@ Coordinator state = function of calls to its state machine. Journal in `/var/lib
 | Requirements Met | **9 of 9** (R1–R9 all fulfilled) |
 | Requirements Pending | **None** — R5 closed at C4, R9 closed at C7 |
 | Python Code | 15 modules, ~3,600 lines |
-| Total Tests | **510** (409 unit, 55 integration, 37 end-to-end, 9 host) |
+| Total Tests | **513** (412 unit, 55 integration, 37 end-to-end, 9 host) |
 | CI Status | Green on GitHub (run 46775176933, `4aa3e0a`), clean-clone demonstration and image publishing included |
 | Verified Outside CI | Ubuntu 24.04 workstation: every suite plus a manual demonstration ([plan/18](../plan/18-fase-8-verificacion-y-entrega.md)) |
 | Schedule Advance | 7 phases planned Nov 16–28 → closed Nov 15–27 |
@@ -332,7 +332,7 @@ Six pure modules test on Windows without cluster. HTTP API: `POST /jobs` (option
 
 | Level | Tests | Scope | Execution |
 |-------|-------|-------|-----------|
-| **Unit** | 409 on Linux (354 on Windows, where sandbox and executor tests are skipped; 2 more need root) | spec, dag, failures, scheduler, hashing, messages, store, cas, gateway, cli, log, logstore, sandbox, executor | `python3 -m unittest discover -s tests/unit`; as root inside the container in CI |
+| **Unit** | 412 on Linux (357 on Windows, where sandbox and executor tests are skipped; 2 more need root) | spec, dag, failures, scheduler, hashing, messages, store, cas, gateway, cli, log, logstore, sandbox, executor | `python3 -m unittest discover -s tests/unit`; as root inside the container in CI |
 | **Integration** | 55 | Coordinator + test executor + stores on local Ray: cache, recovery, deadlines, log store | `docker compose exec -T head python -m unittest discover -s tests/integration` |
 | **End-to-End (Cuts)** | 37 | C0–C7 and the coordinator restart (C8, part F7.7) via the real gateway | `docker compose exec -T head python -m unittest discover -s tests/e2e` |
 | **Host (Real Docker)** | 9 | Real worker kill, log trace of a job | `python3 -m unittest discover -s tests/host` |
@@ -496,7 +496,7 @@ python3 -m dpes.cli cache-stats <job_id>
 | `1` | The job ended `FAILED`: a task failed | `wait` | Fix the code; retrying does not help |
 | `2` | The job ended `ERROR`: the infrastructure failed and the retries ran out | `wait` | Resubmit the job |
 | `3` | No answer: gateway unreachable, timeout, or a `5xx` (including a `503` after the client's own retries) | All commands | Try again later |
-| `4` | Request refused: a `4xx` other than `404` (invalid job, cycle, resource no node has, reused idempotency key, bad parameters, body too large) | All commands | Fix the request |
+| `4` | Request refused: a `4xx` other than `404` (invalid job, cycle, resource no node has, reused idempotency key, bad parameters, body too large). An input over 16 MiB or a job over 1 MiB is refused by the client itself, before sending | All commands | Fix the request |
 | `5` | Not found: `404` (unknown job, task or blob, or a task that has not run yet) | All commands | Check the id |
 | `6` | Local error: job file missing or not valid JSON, unreadable input, destination folder that cannot be written | `submit`, `artifacts` | Fix the local files |
 | `7` | Invalid answer: an artifact that does not match its digest, or whose path leaves the destination folder (S3) | `artifacts` | Download again; if it repeats, distrust the store |
@@ -543,6 +543,8 @@ Base URL: `http://127.0.0.1:8000` (only published port)
 | `GET /jobs/{id}/events` | Job event history | `200 [{event}]` | `404`, `503` |
 
 **Idempotent Submission:** Include header `Idempotency-Key: <1-64 [A-Za-z0-9_-]>`. Same key + same job → same `job_id`. Same key + different job → `400`. Client auto-generates key and retries 3× on no answer.
+
+**Size Limits:** the gateway checks `Content-Length` and refuses an oversized body with `413` without reading it, closing the connection; a client still sending would see the connection cut rather than the answer. The CLI therefore checks both limits before sending and exits `4` with the size and the limit (D18.8).
 
 **Blob Integrity:** the gateway refuses a `PUT` whose content does not match its digest (`400`); the store checks again on save, the executor on placement, and the client on every download (S3).
 
@@ -680,6 +682,7 @@ Enable on workers via compose (`DPES_FAULT_INJECTION=1`). Then in task spec:
 | A command exits `3` with `cannot reach the gateway` | The gateway cannot be reached | `docker compose -f docker/compose.yaml ps`: the head must be `healthy` and port 8000 free on the host; then `docker logs dpes-head` |
 | A command exits `3` with `HTTP 503` | The coordinator is unavailable: restarting, or failed to start | Retry after a few seconds; `docker logs dpes-head` shows why |
 | `submit` exits `4` | Validation error (cycle, missing input, bad path, unknown field, resource no live node has) | Read every message printed; fix the job file |
+| `submit` exits `4` with `over the 16777216-byte limit of a blob` | An input over 16 MiB: blobs travel whole in memory (§6.2) | Keep each input under 16 MiB, for example compressed or split; nothing was sent |
 | `submit` exits `6` | The job file or one of its inputs cannot be read, or is not valid JSON | The message names the file; paths in `inputs` are relative to the job file's folder |
 | A task stays `RUNNING` | The attempt waits in Ray's queue for free resources | Nothing to do: the queue deadline (1 h) and the run deadline (`timeout_s` + 5 s) end any attempt that never starts or goes silent (D09.4) |
 | The image build fails downloading Ray (`ReadTimeoutError`) | A slow or unstable link | Build again; on a very slow link raise `PIP_DEFAULT_TIMEOUT` with `--build-arg` (§4.4) |
@@ -729,6 +732,7 @@ python3 -m unittest discover -s tests/host
 | **Exit Codes** | A/B | Codes 0–2 only describe a job's outcome; every client failure has its own (D18.3) | ✅ Done |
 | **README** | A/B | Project summary and quick start: `README.md` in English, `README.es.md` in Spanish, each linked from the other's first line (D18.6) | ✅ Done |
 | **Version Tag** | A/B | `v1.0.0`, an annotated tag on the commit that closes Phase 8 and holds the final documentation; its CI run publishes the image (D18.2, D18.7) | ✅ Done |
+| **v1.0.1** | A/B | The client checks the size limits before sending: an oversized input or job exits `4` with its size, instead of `3` after a cut connection (D18.8) | ✅ Done |
 
 ### 5.1.2 Completion Criteria (Cut C8)
 
@@ -821,7 +825,7 @@ Distributed-Process-Execution-System/
 │   ├── logstore.py          # Task logs: numbered fragments per attempt
 │   └── log.py               # Operational log format
 ├── tests/
-│   ├── unit/                # 409 (354 on Windows)
+│   ├── unit/                # 412 (357 on Windows)
 │   ├── integration/         # 55 with local Ray
 │   ├── e2e/                 # 37: cuts C0–C7 + coordinator restart
 │   └── host/                # 9 real Docker tests (worker kill, log trace)
@@ -869,6 +873,7 @@ Distributed-Process-Execution-System/
 | D18.5 | plan/18 | CI publishes the very image it tested |
 | D18.6 | plan/18 | README in English, with its Spanish version linked |
 | D18.7 | plan/18 | Delivered version: annotated tag `v1.0.0` |
+| D18.8 | plan/18 | The client checks the size limits before sending (`v1.0.1`) |
 
 ## 7.3 Glossary
 

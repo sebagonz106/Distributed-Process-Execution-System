@@ -20,6 +20,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from dpes.gateway import MAX_BLOB, MAX_BODY
 from dpes.hashing import digest
 from dpes.spec import is_workspace_path
 
@@ -167,6 +168,7 @@ def _submit(base, job_file):
                 for path in task["inputs"]
             }
     body = json.dumps(document).encode()
+    _check_size(job_file, "the job", len(body), MAX_BODY)
     # The same key on every try: if a reply was lost, the gateway answers
     # with the job it already created instead of a second one (D12.7).
     headers = {"Idempotency-Key": uuid.uuid4().hex}
@@ -183,9 +185,21 @@ def _submit(base, job_file):
 def _upload(base, path):
     with _local(path), open(path, "rb") as handle:
         data = handle.read()
+    _check_size(path, "a blob", len(data), MAX_BLOB)
     name = digest(data)
     _request(f"{base}/blobs/{name}", data, method="PUT")
     return name
+
+
+def _check_size(path, what, size, limit):
+    """Refuse what the gateway would refuse (plan/18, D18.8).
+
+    It refuses on Content-Length and closes the connection unread, so a
+    client that sent the body would see a cut instead of the 413."""
+    if size > limit:
+        raise RequestFailed(
+            f"{path}: {size} bytes, over the {limit}-byte limit of {what}",
+            status=413)
 
 
 def _download(base, view, task, folder):

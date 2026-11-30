@@ -340,7 +340,7 @@ py -m dpes.cli logs <job_id> <task> -o 5000 -f
 | 1 | El trabajo terminó `FAILED`: falló una tarea | `wait` | Corregir el código; reintentar no sirve |
 | 2 | El trabajo terminó `ERROR`: falló la infraestructura y se agotaron los reintentos | `wait` | Reenviar el trabajo |
 | 3 | Sin respuesta: pasarela inalcanzable, tiempo agotado o `5xx`, `503` incluido tras los reintentos del cliente (D14.5) | todos | Reintentar más tarde |
-| 4 | Petición rechazada: `4xx` salvo `404` (trabajo inválido, ciclo, recurso que ningún nodo tiene, clave de idempotencia reutilizada, parámetros malos, cuerpo demasiado grande) | todos | Corregir la petición |
+| 4 | Petición rechazada: `4xx` salvo `404` (trabajo inválido, ciclo, recurso que ningún nodo tiene, clave de idempotencia reutilizada, parámetros malos, cuerpo demasiado grande; el cliente comprueba los dos límites de tamaño antes de enviar) | todos | Corregir la petición |
 | 5 | No encontrado: `404` (trabajo, tarea o blob desconocidos, o tarea que aún no ha corrido) | todos | Revisar el identificador |
 | 6 | Error local: fichero del trabajo ausente o con JSON inválido, entrada ilegible, carpeta de destino donde no se puede escribir | `submit`, `artifacts` | Arreglar los ficheros locales |
 | 7 | Respuesta inválida: un artefacto que no coincide con su digest o cuya ruta sale de la carpeta de destino (S3) | `artifacts` | Volver a descargar; si se repite, desconfiar del almacén |
